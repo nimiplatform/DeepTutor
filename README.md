@@ -1,4 +1,4 @@
-Current Nimi candidate is **1.6.20**, merging upstream [`HKUDS/DeepTutor`](https://github.com/HKUDS/DeepTutor) **`341af371bf8143b2da3569084edf8e6cb46d7404`** (`v1.7.4`) and upgrading to the published npm `pre` Nimi cohort: App Tools **`^0.16.0-rc.12`**, SDK **`^0.24.0-rc.10`**, Kit / native **`^0.24.0-rc.16`**, Nimi Coding **`0.7.0`** and Electron **`^45.4.1`**, with all local `.tgz` overrides removed from `pnpm-workspace.yaml` and `pnpm-lock.yaml`. The upstream UI version badge reflects upstream core **`1.7.4`**, while Nimi Home displays the Nimi App package version (**`1.6.20`**).
+The Nimi Desktop candidate **1.6.22** uses App Tools **0.16.0-rc.36**, SDK **0.24.0-rc.19**, Kit and its macOS arm64 native bridge **0.24.0-rc.31**, Nimi Coding **0.7.1**, and Electron **45**. For local desktop development, the workspace overrides resolve the SDK, Kit, native bridge, and App Tools from the shared `.nimi/local/pc-wave-tarballs/` directory in the Nimi checkout. The upstream UI version and the Nimi App package version are maintained independently.
 
 ## Bilingual storefront presentation (`1.6.20` native candidate) — 2026-11-21
 

@@ -4,7 +4,7 @@ version: 1.6.22
 profile: standalone
 npm_package_name: nimiapp-deeptutor
 cargo_package_name: nimiapp-deeptutor-shell
-tauri_identifier: ai.nimi.apps.org.nimiplatform.deeptutor
+native_bundle_identifier: ai.nimi.apps.org.nimiplatform.deeptutor
 package_author: DeepTutor contributors
 submission_role: developer-submitted-input
 capability_contract_refs:
