@@ -45,6 +45,8 @@ function applyInitialTheme() {
 }
 
 applyInitialTheme();
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyInitialTheme);
+window.addEventListener('storage', event => { if (event.key === 'deeptutor-theme') applyInitialTheme(); });
 
 const container = document.getElementById('root');
 if (!container) {

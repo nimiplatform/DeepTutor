@@ -193,13 +193,18 @@ export class DeepTutorWebProvider {
   }
   async dispatch(owner: string, operation: string, input: Record<string, any>): Promise<unknown> {
     if (this.closed || !owner) throw new Error('DeepTutor PC connection ended');
-    if (operation === 'inspect')
+    if (operation === 'inspect') {
+      // A single-user workspace has no account switch. Account-enabled PCs use the session's own business login.
+      const response = this.backend.ready ? await this.backend.request('/api/auth/status', {method: 'GET'}) : null;
+      const singleUser = response?.ok && (await response.json()).enabled === false;
       return {
         stage: this.backend.ready ? 'ready' : 'starting',
         routes: businessRoutes,
         configuration: await this.services.aiConfig.get(),
         browserStorageNamespace: createHash('sha256').update(owner).digest('hex'),
+        singleUserDraftOwner: singleUser ? createHash('sha256').update(owner + '\0single-user').digest('hex') : null,
       };
+    }
     if (operation === 'voices') return this.services.aiConfig.listOptions({ kind: 'preset-voices' });
     if (operation === 'workspace.open') {
       if (this.sessions.size >= 64) throw new Error('Close unused DeepTutor browser sessions before opening another.');

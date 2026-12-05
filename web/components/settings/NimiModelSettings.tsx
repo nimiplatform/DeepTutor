@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { NimiThemeProvider, TooltipProvider } from "@nimiplatform/kit/ui";
 import { ModelConfigAIConfigSurface } from "@nimiplatform/kit/features/model-config";
@@ -8,10 +8,11 @@ import type { NimiAIConfigSnapshot } from "@nimiplatform/sdk/ai";
 import { createNimiClientId } from "@nimiplatform/sdk/types";
 import { openDesktopIntent } from "@nimiplatform/kit/shell/renderer/bridge";
 import { DEEPTUTOR_APP_ID, getNimiLocalAppClient, readNimiModelConfiguration } from "@/lib/nimi-client";
-import { isWebWorkspace } from "@/lib/nimi/web-connection";
+import { isWebWorkspace, usesWebModelEditor, openWebModelSettings, watchWorkspaceConnection, workspaceTextStatus } from "@/lib/nimi/web-connection";
 import Modal from "@/components/common/Modal";
 
 export function NimiModelSettings({ capability = "text.generate" }: { capability?: string }) {
+  const { t } = useTranslation();
   const [snapshot, setSnapshot] = useState<NimiAIConfigSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +25,7 @@ export function NimiModelSettings({ capability = "text.generate" }: { capability
     finally { setLoading(false); }
   }, []);
   useEffect(() => {
+    if (usesWebModelEditor()) return;
     void refresh();
     const onFocus = () => { void refresh(); };
     window.addEventListener("focus", onFocus);
@@ -33,6 +35,7 @@ export function NimiModelSettings({ capability = "text.generate" }: { capability
       window.removeEventListener("deeptutor:nimi-models-changed", onFocus);
     };
   }, [refresh]);
+  if (usesWebModelEditor()) return <button className="rounded-lg border p-3" onClick={openWebModelSettings}>{t("Nimi models")}</button>;
   if(isWebWorkspace)return <div className="space-y-3">
     <p>Learning tasks use the models configured for DeepTutor on your PC. Change those choices in the PC App.</p>
     {loading&&<p role="status">Reading PC model choices…</p>}{error&&<p role="alert">{error}</p>}
@@ -79,9 +82,11 @@ export function NimiModelSettings({ capability = "text.generate" }: { capability
 export function NimiModelButton() {
   const [open, setOpen] = useState(false);
   const { t } = useTranslation();
+  const state = useSyncExternalStore(watchWorkspaceConnection, workspaceTextStatus, () => 'ready');
+  const label = state === 'ready' ? t("Nimi models") : state === 'missing' ? t("Choose a learning model") : t("Learning model unavailable");
   return <>
-    <button type="button" onClick={() => setOpen(true)} className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs">
-      {t("Nimi models")}
+    <button type="button" onClick={() => usesWebModelEditor() ? openWebModelSettings() : setOpen(true)} className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs">
+      {label}
     </button>
     <Modal isOpen={open} onClose={() => setOpen(false)} width="lg" title={t("Models for learning")}>
       <div className="p-5">

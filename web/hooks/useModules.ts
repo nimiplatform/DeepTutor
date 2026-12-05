@@ -26,7 +26,10 @@ function readModules() {
   if (!pending) {
     pending = apiFetch(apiUrl('/api/modules'))
       .then(async response => {
-        if (!response.ok) throw new Error('Module inventory unavailable')
+        if (!response.ok) {
+          const body = await response.json().catch(() => null)
+          throw new Error(typeof body?.detail === 'string' ? body.detail : 'Module inventory unavailable')
+        }
         const result = await response.json() as { modules: ModuleStatus[] }
         return result.modules
       })
@@ -36,18 +39,18 @@ function readModules() {
 
 export function useModules() {
   const [modules, setModules] = useState<ModuleStatus[] | null>(null)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const reload = useCallback(() => {
     pending = null
-    setError(false)
+    setError('')
     setRevision(value => value + 1)
   }, [])
   useEffect(() => {
     let active = true
     void readModules()
       .then(result => { if (active) setModules(result) })
-      .catch(() => { if (active) setError(true) })
+      .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Module inventory unavailable') })
     window.addEventListener('focus', reload)
     return () => { active = false; window.removeEventListener('focus', reload) }
   }, [revision, reload])

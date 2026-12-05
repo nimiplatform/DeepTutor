@@ -10,12 +10,16 @@ import { build } from 'esbuild';
 import { tsImport } from 'tsx/esm/api';
 const { DeepTutorWebProvider } = await tsImport('../../electron/remote-provider.ts', import.meta.url);
 
-async function harness(t) {
+async function harness(t, accountEnabled = false) {
   const requests=[];
   const socketMessages=[], socketCookies=[];
   const server=createServer(async(req,res)=>{
     const chunks=[]; for await(const chunk of req)chunks.push(chunk);
     requests.push({path:req.url,cookie:req.headers.cookie,body:Buffer.concat(chunks)});
+    if (req.url === '/api/auth/status') {
+      res.setHeader('content-type','application/json');
+      res.end(JSON.stringify({enabled:accountEnabled,authenticated:!accountEnabled})); return;
+    }
     if(req.url==='/api/auth/login'){res.setHeader('set-cookie','dt_token=business-session; HttpOnly; SameSite=Strict');res.end('{"ok":true}');return;}
     res.setHeader('content-type','application/octet-stream');res.end(Buffer.concat(chunks).length?Buffer.concat(chunks):Buffer.from('学习记录 · original'));
   });
@@ -48,6 +52,19 @@ async function harness(t) {
   const request=(owner,sessionId,id,route,operation='learning.read',bodyId)=>provider.dispatch(owner,operation,{sessionId,requestId:id,route,parameters:{},query:'',headers:{},...(bodyId?{bodyId}:{})});
   return {provider,requests,open,result,request,socketMessages,socketCookies};
 }
+test('draft partition follows the verified single-user PC mode and the Runtime caller', async(t) => {
+  const h = await harness(t);
+  const first = await h.provider.dispatch('reader-a', 'inspect', {});
+  const second = await h.provider.dispatch('reader-b', 'inspect', {});
+  assert.match(first.singleUserDraftOwner, /^[a-f0-9]{64}$/);
+  assert.notEqual(first.singleUserDraftOwner, second.singleUserDraftOwner);
+  const session = await h.open('reader-a');
+  await assert.rejects(h.request('reader-a', session, randomUUID(), 'GET /api/auth/users', 'learning.read'), /not exposed/);
+  assert.deepEqual(h.requests.map(item => item.path), ['/api/auth/status', '/api/auth/status']);
+  const multi = await harness(t, true);
+  assert.equal((await multi.provider.dispatch('reader-a', 'inspect', {})).singleUserDraftOwner, null);
+  assert.deepEqual(multi.requests.map(item => item.path), ['/api/auth/status']);
+});
 test('consumer and business-session isolation protect transferred bodies and response records',async(t)=>{
   const h=await harness(t),a=await h.open('caller-a'),b=await h.open('caller-b');
   const upload=await h.provider.dispatch('caller-a','upload',{sessionId:a,action:'begin',size:3});

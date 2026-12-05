@@ -1,4 +1,7 @@
 {
+  "Choose a learning model": "Choose a learning model",
+  "Learning model unavailable": "Learning model unavailable",
+  "Could not load learning tools.": "Could not load learning tools.",
   "Speech synthesis and transcription models with saved providers.": "Speech synthesis and transcription models with saved providers.",
   "Image and video generation models with saved providers.": "Image and video generation models with saved providers.",
   "Manage provider names, addresses, credentials, and connectivity.": "Manage provider names, addresses, credentials, and connectivity.",

@@ -12,90 +12,131 @@ metadata:
   homepage_url: https://github.com/nimiplatform/DeepTutor
   support_url: https://github.com/nimiplatform/DeepTutor/issues
   storefront:
-    category: research-learning
+    schema_version: 2
     default_locale: en
+    primary_genre: research-learning
+    secondary_genres: []
+    tag_ids:
+      - learning
+      - research
+      - notes
+      - text
+    brand:
+      accent_color: "#367CA2"
+      surface_tone: dark
     locales:
       en:
-        tags:
-          - Document Q&A
-          - Problem Solving
-          - Knowledge Base
-          - Study Notes
-          - Local-First
+        display_name: DeepTutor
+        tagline: Study a problem from question to explanation
+        summary: Ask questions, study readings with citations and keep the explanations worth revisiting in your PC learning workspace.
         highlights:
-          - title: Document-Grounded Q&A
-            description: Import PDFs, Markdown, and study docs into local Knowledge Bases and ask questions backed by source citations and inline preview.
-          - title: Step-by-Step Deep Solve
-            description: Break down math, science, and engineering problems with rendered LaTeX equations, structured reasoning, and deep research workflows.
-          - title: Notes, Co-Writer & Task Board
-            description: Save answers into study collections, draft structured reports in Co-Writer, track goals on the Task Board, and export as Markdown.
-          - title: Local Workspace, Nimi Models
-            description: Chats, documents, vector indexes, and notes stay on your PC while Nimi handles sign-in and text, embedding, and media models.
+          - id: steps
+            title: Follow the arithmetic
+            description: See the intermediate steps and return to the complete answer later.
+            showcase_id: rock-trays
+          - id: sources
+            title: Ask about a reading
+            description: Index a study document, ask a question and follow the answer back to its source.
+            showcase_id: grounded-qa
+          - id: notes
+            title: Build a notebook
+            description: Collect explanations or develop them into a structured report with equations.
+            showcase_id: co-writer
       zh:
         display_name: DeepTutor
-        summary: 面向文献研读、难题推演、本地知识库检索与结构化笔记的 AI 学习工作台，由 Nimi 统一接入模型。
-        introduction: NIMI_APP.zh.md
-        tags:
-          - 文献研读
-          - 难题求解
-          - 本地知识库
-          - 结构化笔记
-          - 本地优先
+        tagline: 从一道题开始，读懂每一步
+        summary: 围绕问题和材料提问，查看带出处的解释，再把值得复习的答案整理到电脑上的学习笔记中。
+        introduction_file: NIMI_APP.zh.md
         highlights:
-          - title: 本地知识库与引用问答
-            description: 导入 PDF、Markdown 等资料构建本地向量索引，围绕原文献开展带引用来源与页内预览的严谨问答。
-          - title: 分步推演与深度解题
-            description: 面向数学、科研与工程难题提供 LaTeX 公式推演、概念拆解、对比总结与多阶段深度研究工作流。
-          - title: 收藏夹、协同写作与任务看板
-            description: 将关键解答沉淀到收藏夹，在笔记本中撰写带公式的实验报告，用任务看板规划进度并导出 Markdown。
-          - title: 数据驻留本机，模型由 Nimi 供给
-            description: 会话、资料、向量索引与笔记全部保存在本机 PC 工作区，由 Nimi 负责账号登录、授权与多模态模型调度。
+          - id: steps
+            title: 查看解题步骤
+            description: 读懂中间的计算过程，之后可以重开原对话复习。
+            showcase_id: rock-trays
+          - id: sources
+            title: 围绕材料提问
+            description: 为文档建立索引，提问后可以回到答案引用的出处。
+            showcase_id: grounded-qa
+          - id: notes
+            title: 整理笔记与报告
+            description: 收藏有用的解释，或把它们写成带公式的结构化报告。
+            showcase_id: co-writer
     media:
-      cover:
-        path: assets/storefront/cover-en.webp
-        locales:
-          zh: assets/storefront/cover-zh.webp
-      gallery:
+      capsule_wide:
+        default: assets/storefront/samples-capsule.webp
+        alt:
+          en: DeepTutor wordmark beside a worksheet with six sample trays.
+          zh: DeepTutor 标志旁展示一张含六个样本托盘的学习单。
+      hero_banner:
+        default: assets/storefront/samples-hero.webp
+        focal_point:
+          x: 0.5
+          y: 0.5
+        alt:
+          en: A blue study sheet illustrates the grouping of eighteen samples into six trays.
+          zh: 深蓝色学习单展示十八个样本分入六个托盘的过程。
+      showcase:
+        - id: rock-trays
+          kind: poster
+          default: assets/storefront/rock-trays-web.webp
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          title:
+            en: Group the rock samples
+            zh: 给岩石样本分组
+          caption:
+            en: A browser question reaches the PC learning workspace. The answer adds 12 and 6, then divides the samples among six trays.
+            zh: 网页上的问题由电脑学习工作区完成。答案先把 12 和 6 相加，再算出需要六个托盘。
+          alt:
+            en: DeepTutor conversation showing 18 samples divided into groups of three.
+            zh: DeepTutor 对话展示将 18 个样本每三个分为一组的计算过程。
         - id: grounded-qa
-          kind: image
-          path: assets/storefront/grounded-qa-en.webp
+          kind: poster
+          default: assets/storefront/grounded-qa-en.webp
           locales:
             zh: assets/storefront/grounded-qa-zh.webp
+          target_carrier: desktop
+          is_fictional_sample: true
+          title:
+            en: Read an answer alongside its sources
+            zh: 从答案回到文献
           caption:
-            en: "Document-grounded Q&A: answer study questions with rendered equations and cited Knowledge Base sections"
-            zh: 知识库引用问答：结合本地索引文献输出带公式与原文出处的严谨解答
-        - id: knowledge-center
-          kind: image
-          path: assets/storefront/knowledge-center-en.webp
-          locales:
-            zh: assets/storefront/knowledge-center-zh.webp
-          caption:
-            en: "Knowledge Center: local LlamaIndex vector indexing with Nimi embeddings and inline Markdown/LaTeX preview"
-            zh: 知识中心：使用 Nimi 向量模型完成本地 LlamaIndex 索引，并支持页内文档与公式预览
+            en: The study assistant uses notes about signal processing to explain time and frequency resolution.
+            zh: 学习助手围绕信号处理笔记解释时间与频率分辨率。
+          alt:
+            en: The study assistant uses notes about signal processing to explain time and frequency resolution.
+            zh: 学习助手围绕信号处理笔记解释时间与频率分辨率。
         - id: co-writer
-          kind: image
-          path: assets/storefront/co-writer-en.webp
+          kind: poster
+          default: assets/storefront/co-writer-en.webp
           locales:
             zh: assets/storefront/co-writer-zh.webp
+          target_carrier: desktop
+          is_fictional_sample: true
+          title:
+            en: Write up a derivation
+            zh: 写下推导过程
           caption:
-            en: "Notebook & Co-Writer: compose structured lab reports with display equations, comparison tables, and AI assistance"
-            zh: 笔记本与协同写作：撰写含公式、对比表格的结构化实验报告与学习长文
+            en: A lab report in Co-Writer combines prose, a display equation and a comparison table.
+            zh: 协同写作中的实验报告同时包含文字、公式和对照表。
+          alt:
+            en: A lab report in Co-Writer combines prose, a display equation and a comparison table.
+            zh: 协同写作中的实验报告同时包含文字、公式和对照表。
         - id: notebooks
-          kind: image
-          path: assets/storefront/notebooks-en.webp
+          kind: poster
+          default: assets/storefront/notebooks-en.webp
           locales:
             zh: assets/storefront/notebooks-zh.webp
+          target_carrier: desktop
+          is_fictional_sample: true
+          title:
+            en: Revisit saved explanations
+            zh: 重读收藏的解释
           caption:
-            en: "Saved Study Collections: organize solutions and key takeaways by topic with search, filtering, and Markdown export"
-            zh: 收藏夹与知识沉淀：按主题归档解题记录与对话要点，支持搜索筛选与 Markdown 导出
-        - id: task-board
-          kind: image
-          path: assets/storefront/task-board-en.webp
-          locales:
-            zh: assets/storefront/task-board-zh.webp
-          caption:
-            en: "Study Task Board: organize assignments across To Do, In Progress, and Done linked to workspace conversations"
-            zh: 学习任务看板：在待办、进行中与已完成列中追踪学习进度并关联对话记录
+            en: A notebook groups saved work by subject for later review.
+            zh: 笔记本按主题整理已保存的学习内容，方便日后复习。
+          alt:
+            en: A notebook groups saved work by subject for later review.
+            zh: 笔记本按主题整理已保存的学习内容，方便日后复习。
 app_access:
   - runtime.consume
   - integration.provide

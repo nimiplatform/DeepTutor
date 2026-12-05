@@ -5,6 +5,7 @@ import { Loader2, PlugZap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Modal from "@/components/common/Modal";
 import Tooltip from "@/shared/ui/Tooltip";
+import { usesWebModelEditor } from "@/lib/nimi/web-connection";
 import { readNimiModelConfiguration } from "@/lib/nimi-client";
 
 type Result =
@@ -64,6 +65,7 @@ export default function NimiConnectionControl({
     setOpen(false);
   };
 
+  if (usesWebModelEditor()) return null;
   return (
     <>
       <Tooltip label={t("Reconnect Nimi")} suppressed={!collapsed} side="right">

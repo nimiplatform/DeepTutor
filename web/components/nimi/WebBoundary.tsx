@@ -1,12 +1,15 @@
 'use client';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Capacitor } from '@capacitor/core';
 import { createMobileNimiAppSession } from '@nimiplatform/kit/auth/app/mobile';
+import type { NimiAIConfigSnapshot } from '@nimiplatform/sdk/ai';
+import { AppModelConfigSurface } from '@nimiplatform/kit/features/model-config';
+import { DEEPTUTOR_APP_ID } from '@/lib/nimi-client';
 import { IdentityFiles } from './identity-files';
 import { saveAndroidFile } from '@/lib/nimi/android-file';
 import { createWebNimiAppSession, type NimiRemoteAppConfig } from '@nimiplatform/kit/auth/app/web';
-import { NimiAccountControl, NimiAppAccessGate, NimiAppSessionProvider, useNimiAppSession, type NimiAppScope } from '@nimiplatform/kit/auth/app';
+import { NimiAccountControl, NimiConnectionTrigger, NimiAppAccessGate, NimiAppSessionProvider, useNimiAppSession, type NimiAppScope, type NimiAppWebView } from '@nimiplatform/kit/auth/app';
 import { NimiThemeProvider, TooltipProvider } from '@nimiplatform/kit/ui';
 import { bindWebWorkspace, rememberWorkspaceRoute } from '@/lib/nimi/web-connection';
 import { bindBrowserWorkspaceStorage } from '@/shared/storage/web-workspace';
@@ -16,6 +19,17 @@ import './web.css';
 
 declare const __NIMI_APP_WEB_CONFIG__: NimiRemoteAppConfig | undefined;
 
+const language = () => navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+const labels = () => language() === 'zh' ? {
+  description: '继续在电脑上进行的学习：提问、解题、整理笔记。', models: '学习模型', close: '完成',
+  provider: '请在电脑上打开 DeepTutor，并在 Nimi Home 的「集成」中允许此网页使用学习工作区。', opening: '正在连接电脑上的学习工作区…', reconnect: '重新连接工作区', offline: '连接中断。你仍可编辑草稿。恢复连接后即可发送。',
+} : {
+  description: 'Ask questions, work through problems, and continue studying with your PC notebooks.', models: 'Learning models', close: 'Done',
+  provider: 'Open DeepTutor on your PC, then allow this Web app to use the learning workspace in Nimi Home under Integrations.', opening: 'Connecting to your PC learning workspace…', reconnect: 'Reconnect workspace', offline: 'Connection interrupted. You can edit your draft and send it after reconnecting.',
+};
+function textState(snapshot: NimiAIConfigSnapshot) {
+  return snapshot.effectiveSelections.find(choice => choice.capabilityContract === 'text.generate')?.state ?? 'missing';
+}
 const BusinessShell = lazy(() => import('./BusinessShell'));
 
 function Workspace({
@@ -25,19 +39,23 @@ function Workspace({
   choose,
   save,
 }: {
-  scope: NimiAppScope;
+  scope: NimiAppScope | null;
   kind: 'web' | 'android';
   files: IdentityFiles;
   choose(accept: string, multiple: boolean): void;
   save(blob: Blob, name: string): Promise<void>;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const businessPort = useRef<MessagePort | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [initialRoute, setInitialRoute] = useState('/');
+  const [frameSource, setFrameSource] = useState<{namespace: string; route: string} | null>(null);
+  const [modelsOpen, setModelsOpen] = useState(false);
+  const copy = labels();
 
   useEffect(() => {
+    if (!scope) return;
     const control = new AbortController();
     const signal = AbortSignal.any([scope.signal, control.signal]);
     let port: MessagePort | undefined;
@@ -45,11 +63,12 @@ function Workspace({
     let sessionId = '';
     let namespace = '';
     let routes: unknown;
+    let modelState = 'missing';
     let routeToOpen = '/';
     let timer: ReturnType<typeof setTimeout> | undefined;
     let documentControl: AbortController | undefined;
 
-    const invoke = async (operation: string, input: unknown) => {
+    const runCall = async (operation: string, input: unknown) => {
       signal.throwIfAborted();
       const deadline = Date.now() + 70000;
       let call = await scope.client.integration.invoke({
@@ -70,6 +89,18 @@ function Workspace({
       return JSON.parse(call.resultJson);
     };
 
+    // The workspace loads many tools at once. Admit new calls in small lanes so
+    // the direct transport still has room for status and account operations.
+    const lanes = Array.from({length: 3}, () => Promise.resolve());
+    let nextLane = 0;
+    const invoke = (operation: string, input: unknown) => {
+      const lane = nextLane;
+      nextLane = (nextLane + 1) % lanes.length;
+      const call = lanes[lane].then(() => runCall(operation, input));
+      lanes[lane] = call.then(() => {}, () => {});
+      return call;
+    };
+
     const receive = (event: MessageEvent) => {
       if (
         signal.aborted ||
@@ -88,9 +119,14 @@ function Workspace({
       const channel = new MessageChannel();
       const captured = channel.port1;
       port = captured;
+      businessPort.current = captured;
       captured.onmessage = (message) => {
         if (documentSignal.aborted) return;
         const data = message.data;
+        if (kind === 'web' && data.type === 'models') {
+          setModelsOpen(true);
+          return;
+        }
         if (data.type === 'route' && typeof data.route === 'string') {
           files.setRoute(data.route);
           routeToOpen = data.route;
@@ -116,7 +152,9 @@ function Workspace({
         }
         const { id, operation, input } = data;
         const result =
-          kind === 'android' && operation === 'client.save-file'
+          operation === 'workspace.draft-owner'
+            ? invoke('inspect', {}).then(value => ({draftOwner: value.singleUserDraftOwner ?? null}))
+            : kind === 'android' && operation === 'client.save-file'
             ? input?.blob instanceof Blob && typeof input.name === 'string'
               ? save(input.blob, input.name)
               : Promise.reject(new Error('Invalid learning file'))
@@ -136,6 +174,7 @@ function Workspace({
           type: 'deeptutor-workspace-connect',
           namespace,
           routes,
+          modelState,
           kind,
           drafts: files.drafts,
           initialRoute: routeToOpen,
@@ -157,12 +196,13 @@ function Workspace({
             item.permittedOperations.includes('inspect'),
         );
         if (matches.length !== 1) {
-          throw new Error('Open DeepTutor on your PC, then allow this App source in Nimi Home → Integrations.');
+          throw new Error(labels().provider);
         }
         target = matches[0].targetRef;
         const inspected = await invoke('inspect', {});
         if (inspected.stage !== 'ready') throw new Error('The PC learning workspace is still starting.');
         routes = inspected.routes;
+        modelState = textState(inspected.configuration);
         if (!/^[a-f0-9]{64}$/.test(inspected.browserStorageNamespace)) {
           throw new Error('Invalid workspace identity');
         }
@@ -176,15 +216,19 @@ function Workspace({
           (x) => x.toString(16).padStart(2, '0'),
         ).join('');
         files.bind(namespace);
-        routeToOpen = files.route || '/';
-        setInitialRoute(routeToOpen);
+        routeToOpen = files.route && files.route !== '/' ? files.route : '/chat';
+
         sessionId = (await invoke('workspace.open', {})).id;
         signal.throwIfAborted();
+        setFrameSource(previous => previous?.namespace === namespace ? previous : {namespace, route: routeToOpen});
+        frame.current?.contentWindow?.postMessage('deeptutor-workspace-resume', location.origin);
         setReady(true);
         setError('');
         const inspect = async () => {
           try {
-            if ((await invoke('inspect', {})).stage !== 'ready') throw new Error('PC workspace unavailable');
+            const current = await invoke('inspect', {});
+            if (current.stage !== 'ready') throw new Error('PC workspace unavailable');
+            port?.postMessage({type: 'text-state', state: textState(current.configuration)});
           } catch (cause) {
             if (!signal.aborted) {
               documentControl?.abort();
@@ -198,7 +242,7 @@ function Workspace({
         };
         timer = setTimeout(() => void inspect(), 10000);
       } catch (cause) {
-        if (!signal.aborted) setError(String(cause));
+        if (!signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
       }
     })();
 
@@ -212,13 +256,32 @@ function Workspace({
       documentControl?.abort();
       port?.postMessage({ ended: true });
       port?.close();
+      businessPort.current = null;
       if (timer) clearTimeout(timer);
       window.removeEventListener('message', receive);
     };
   }, [scope, attempt, kind, files, choose, save]);
 
+  const closeModels = () => {
+    setModelsOpen(false);
+    if (scope) void scope.client.aiConfig.get().then(current => {
+      if (!scope.signal.aborted) businessPort.current?.postMessage({type: 'text-state', state: textState(current)});
+    }).catch(() => {
+      if (!scope.signal.aborted) businessPort.current?.postMessage({type: 'text-state', state: 'unavailable'});
+    });
+  };
   return (
     <section className="dt-web-workspace">
+      {kind === 'web' && !ready && scope && !modelsOpen && (
+        <button className="dt-model-open" onClick={() => setModelsOpen(true)}>{copy.models}</button>
+      )}
+      {modelsOpen && scope && <dialog className="dt-model-dialog" aria-label={copy.models} ref={node => { if (node && !node.open) node.showModal(); }}
+        onCancel={closeModels}>
+        <header><h2>{copy.models}</h2><button onClick={closeModels}>{copy.close}</button></header>
+        <AppModelConfigSurface scope={scope} appId={DEEPTUTOR_APP_ID} language={language()} contentLayer="dialog"
+          capabilityContracts={['text.generate', 'text.embed', 'audio.synthesize', 'audio.transcribe', 'image.generate', 'video.generate']} />
+      </dialog>}
+      {!scope && frameSource && <p className="dt-offline" role="status">{copy.offline}</p>}
       {error && (
         <div role="alert" className="dt-web-error">
           <p>{error}</p>
@@ -228,17 +291,17 @@ function Workspace({
               setAttempt((n) => n + 1);
             }}
           >
-            Reconnect workspace
+            {copy.reconnect}
           </button>
-          <p>Saved learning tasks remain on your PC. Reconnecting does not submit them again.</p>
+
         </div>
       )}
-      {!ready && !error && <p role="status">Opening your PC learning workspace…</p>}
-      {ready && (
+      {!frameSource && !error && scope && <p role="status">{copy.opening}</p>}
+      {frameSource && (
         <iframe
           ref={frame}
-          key={attempt}
-          src={`/?__dt_workspace=${encodeURIComponent(initialRoute)}`}
+          key={kind === 'android' ? attempt : frameSource.namespace}
+          src={`/?__dt_workspace=${encodeURIComponent(frameSource.route)}`}
           title="DeepTutor learning workspace"
           allow="microphone; clipboard-read; clipboard-write"
         />
@@ -247,7 +310,7 @@ function Workspace({
   );
 }
 
-function IdentityWorkspace({ kind, signal }: { kind: 'web' | 'android'; signal: AbortSignal }) {
+function IdentityWorkspace({ kind, signal, view }: { kind: 'web' | 'android'; signal: AbortSignal; view?: NimiAppWebView }) {
   const input = useRef<HTMLInputElement>(null);
   const [, update] = useState(0);
   const [files] = useState(() => new IdentityFiles(signal, () => update((n) => n + 1)));
@@ -318,9 +381,9 @@ function IdentityWorkspace({ kind, signal }: { kind: 'web' | 'android'; signal: 
           )}
         </div>
       )}
-      <NimiAppAccessGate externalAccountControl title="DeepTutor" language="en">
+      {view ? <Workspace scope={view.scope} kind={kind} files={files} choose={choose} save={save} /> : <NimiAppAccessGate externalAccountControl title="DeepTutor" language="en">
         {(scope) => <Workspace key={scope.viewKey} scope={scope} kind={kind} files={files} choose={choose} save={save} />}
-      </NimiAppAccessGate>
+      </NimiAppAccessGate>}
     </>
   );
 }
@@ -328,6 +391,17 @@ function IdentityWorkspace({ kind, signal }: { kind: 'web' | 'android'; signal: 
 function RemoteShell({ kind }: { kind: 'web' | 'android' }) {
   const { snapshot } = useNimiAppSession();
   const identity = snapshot.identity.status === 'signed-in' ? snapshot.identity : null;
+  if (kind === 'web') {
+    const webApp = {iconUrl: new URL('../../../assets/nimi-app-icon.png', import.meta.url).href,
+      description: labels().description,
+      introductionUrl: '/apps/deeptutor'};
+    return <div className="dt-web-shell">
+      {identity && <header><strong>DeepTutor</strong><NimiConnectionTrigger variant="pill" language={language()} /></header>}
+      <NimiAppAccessGate title="DeepTutor" webApp={webApp} language={language()} retainWebView externalAccountControl>
+        {view => identity && <IdentityWorkspace key={view.viewKey} signal={identity.signal} view={view} kind="web" />}
+      </NimiAppAccessGate>
+    </div>;
+  }
   return (
     <div className="dt-web-shell">
       <header>
@@ -374,20 +448,26 @@ function getDocumentSession() {
       }
       documentSession = createMobileNimiAppSession(JSON.parse(config));
     } else {
-      documentSession = createWebNimiAppSession(readWebConfig());
+      documentSession = createWebNimiAppSession({...readWebConfig(), credentialMode: 'same-origin-cookie'});
     }
   }
   return documentSession;
 }
 
+function watchTheme(change: () => void) {
+  const observer = new MutationObserver(change);
+  observer.observe(document.documentElement, {attributes: true, attributeFilter: ['class']});
+  return () => observer.disconnect();
+}
 function WebEntry() {
+  const dark = useSyncExternalStore(watchTheme, () => document.documentElement.classList.contains('dark'), () => false);
   const [session] = useState(getDocumentSession);
   // Document identity survives React development effect replay; the carrier owns background scope ending.
   useEffect(() => {
     void session.start();
   }, [session]);
   return (
-    <NimiThemeProvider accentPack="nimi-accent">
+    <NimiThemeProvider accentPack="nimi-accent" scheme={dark ? 'dark' : 'light'}>
       <TooltipProvider>
         <NimiAppSessionProvider session={session}>
           <RemoteShell kind={Capacitor.getPlatform() === 'android' ? 'android' : 'web'} />
@@ -410,7 +490,7 @@ function RouteMemory() {
 export default function WebBoundary({ children }: { children: React.ReactNode }) {
   const [mode, setMode] = useState<'loading' | 'entry' | 'workspace'>('loading');
   const advertised = useRef(false);
-  const bound = useRef(false);
+  const bound = useRef('');
 
   useEffect(() => {
     if (window === parent) {
@@ -418,8 +498,13 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
       return;
     }
     const receive = (event: MessageEvent) => {
+      if (event.origin !== location.origin || event.source !== parent) return;
+      if (event.data === 'deeptutor-workspace-resume') {
+        parent.postMessage('deeptutor-workspace-ready', location.origin);
+        return;
+      }
       if (
-        bound.current ||
+        (bound.current && bound.current !== event.data?.namespace) ||
         event.origin !== location.origin ||
         event.source !== parent ||
         event.data?.type !== 'deeptutor-workspace-connect' ||
@@ -431,16 +516,19 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
         typeof event.data.initialRoute === 'string' && event.data.initialRoute.startsWith('/')
           ? event.data.initialRoute
           : '/';
-      window.history.replaceState(null, '', targetRoute);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-      bindBrowserWorkspaceStorage(event.data.namespace);
+      if (!bound.current) {
+        window.history.replaceState(null, '', targetRoute);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        bindBrowserWorkspaceStorage(event.data.namespace);
+      }
       bindWebWorkspace(
         event.ports[0],
         event.data.routes,
+        event.data.modelState,
         event.data.kind === 'android' ? { drafts: event.data.drafts } : undefined,
       );
       installBusinessFetch();
-      bound.current = true;
+      bound.current = event.data.namespace;
       setMode('workspace');
     };
     window.addEventListener('message', receive);

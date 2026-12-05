@@ -22,7 +22,10 @@ export default function CapabilityGate({
   const capability = capabilityForPath(pathname);
   const { modules, error, reload } = useModules();
   const { t } = useTranslation();
-  if (error) return <button onClick={reload}>{t("Retry")}</button>;
+  if (error && !modules) return <div role="alert" className="space-y-3 p-6">
+    <p>{t("Could not load learning tools.")}</p><small>{error}</small>
+    <div><button className="rounded-lg border px-3 py-2" onClick={reload}>{t("Retry")}</button></div>
+  </div>;
   if (!modules) return <div aria-busy="true">{t("Loading...")}</div>;
   if (!moduleRouteAvailable(pathname, modules)) {
     return <p className="p-6">{t("This module is not installed or is disabled.")}</p>;

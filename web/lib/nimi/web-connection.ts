@@ -23,9 +23,21 @@ const waiting = new Map<
   number,
   { resolve: (value: any) => void; reject: (error: Error) => void }
 >();
-export function bindWebWorkspace(connection: MessagePort, declaredRoutes: BusinessRoute[], mobile?: { drafts: Record<string, unknown> }) {
-  if (port) throw new Error('This workspace is already bound to its original connection');
-  port = connection; routes = declaredRoutes;
+const connectivity = new EventTarget();
+let textStatus = 'missing';
+let mobileWorkspace = false;
+export function usesWebModelEditor() { return isWebWorkspace && !mobileWorkspace; }
+export function workspaceTextStatus() { return usesWebModelEditor() ? textStatus : 'ready'; }
+export function watchWorkspaceConnection(update: () => void) {
+  connectivity.addEventListener('change', update);
+  return () => connectivity.removeEventListener('change', update);
+}
+export function workspaceConnected() { return !isWebWorkspace || Boolean(port && !ended); }
+export function openWebModelSettings() { if (!ended) port?.postMessage({type:'models'}); }
+export function bindWebWorkspace(connection: MessagePort, declaredRoutes: BusinessRoute[], modelState: string, mobile?: { drafts: Record<string, unknown> }) {
+  if (port && !ended) { connection.close(); return; }
+  ended = false; textStatus = modelState; mobileWorkspace = Boolean(mobile);
+  port = connection; routes = declaredRoutes; connectivity.dispatchEvent(new Event('change'));
   let selectedInput: { id: string; input: HTMLInputElement } | undefined;
   const handleWorkspaceClick = (event: MouseEvent) => {
     if (ended) return;
@@ -79,8 +91,11 @@ export function bindWebWorkspace(connection: MessagePort, declaredRoutes: Busine
   }
   document.addEventListener('click', handleWorkspaceClick, true);
   port.onmessage = (event) => {
+    if (event.data?.type === 'text-state') {
+      textStatus = event.data.state; connectivity.dispatchEvent(new Event('change')); return;
+    }
     if (event.data?.ended) {
-      ended = true;
+      ended = true; connectivity.dispatchEvent(new Event('change'));
       for (const pending of waiting.values())
         pending.reject(new Error('DeepTutor PC connection ended'));
       waiting.clear();

@@ -1,3 +1,6 @@
+import { recoveryPrincipal } from './recovery-principal'
+import { workspaceStorageKey } from '../shared/storage/web-workspace'
+import { webBusinessCall, workspaceConnected } from './nimi/web-connection'
 import { activeWorkspaceId } from './workspace-scope'
 import { fetchAuthStatus } from './auth'
 
@@ -24,8 +27,26 @@ export function currentWorkspaceDraftLocation(): WorkspaceDraftLocation {
   }
 }
 
+let retainedDraftOwner: string | null = null
+
 async function key(workspaceId = activeWorkspaceId(), pathname = window.location.pathname): Promise<string> {
   const location = `${workspaceId}:${pathname}`
+  if (process.env.NEXT_PUBLIC_NIMI_CARRIER === 'web') {
+    if (workspaceConnected()) {
+      const { draftOwner } = await webBusinessCall<{ draftOwner: string | null }>('workspace.draft-owner', {})
+      if (draftOwner !== null && !/^[a-f0-9]{64}$/.test(draftOwner)) throw new Error('Invalid DeepTutor draft owner.')
+      retainedDraftOwner = draftOwner
+      if (!draftOwner) {
+        const status = await fetchAuthStatus()
+        if (!status?.authenticated || !status.user_id) throw new Error('Sign in to the DeepTutor workspace to save drafts.')
+        retainedDraftOwner = 'user:' + status.user_id
+      }
+    }
+    if (!retainedDraftOwner || (retainedDraftOwner.startsWith('user:') && recoveryPrincipal() !== retainedDraftOwner)) {
+      throw new Error('Reconnect to your DeepTutor workspace to save drafts.')
+    }
+    return `${retainedDraftOwner}:${location}`
+  }
   const status = await fetchAuthStatus()
   if (!status || (status.enabled && (!status.authenticated || !status.user_id)))
     throw new Error('Account identity is unavailable for saving drafts.')
@@ -34,7 +55,7 @@ async function key(workspaceId = activeWorkspaceId(), pathname = window.location
 
 async function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('deeptutor-workspace-drafts', 1)
+    const request = indexedDB.open(workspaceStorageKey('deeptutor-workspace-drafts'), 1)
     request.onupgradeneeded = () => request.result.createObjectStore('drafts')
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)

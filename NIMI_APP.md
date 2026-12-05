@@ -1,38 +1,21 @@
-# DeepTutor on Nimi
+# DeepTutor
 
-DeepTutor is a local-first AI learning workspace for studying documents, working through complex derivations, organizing structured notes, and planning study tasks on your PC. Nimi supplies account sign-in, App authorization, and AI model access.
+Work through a problem, ask a question about a reading, or turn a useful answer into a study note. DeepTutor keeps your conversations, notebooks, source documents and learning tasks in its workspace on your PC.
 
-## What you can do
+## Start a study session
 
-- **Knowledge Center & Grounded Q&A**: Import PDFs, Markdown, and study documents into local Knowledge Bases, index them with Nimi embeddings, and ask grounded questions with source citations and inline document preview.
-- **Deep Solve & Learning Workflows**: Work through math, science, and engineering problems step by step with rendered LaTeX equations, deep research stages, and visual explanations.
-- **Notebooks & Co-Writer**: Save answers and derivations into organized Notebooks, draft structured reports in Co-Writer, track study goals on the Task Board, and export conversations or notes as Markdown.
-- **Optional Multimodal Tools**: Use Nimi-configured read-aloud speech, microphone transcription, and image or video generation inside your learning workspace.
+Open DeepTutor on your PC and choose a text model in **Nimi models**. You can apply the models currently selected on this device or choose another available local or cloud model. Ask a question in **Chat**. Open the conversation later from the sidebar, or save the explanation in a notebook.
 
-## Start learning on PC
+To ask questions about a document, choose an embedding model, add the document to a knowledge base and finish indexing it. Re-index your materials if you change the embedding model. Speech, image and video tasks each need a model for that feature.
 
-1. Open DeepTutor from **Nimi Home** on Windows (x64) or macOS (Apple Silicon) and keep Nimi running.
-2. Open **Nimi models** in chat or **Settings → Models & services** and configure the models you want to use:
-   - **Text model (`text.generate`)**: required for chat, problem solving, research, and writing.
-   - **Embedding model (`text.embed`)**: required for Knowledge Center document indexing and grounded retrieval.
-   - **Optional media models**: `audio.synthesize` (read-aloud), `audio.transcribe` (microphone input), `image.generate`, and `video.generate`.
-3. Start a conversation directly, or upload and index study materials in **Knowledge Center** before asking grounded questions with citations.
-4. Save key explanations to **Notebooks**, refine longer write-ups in **Co-Writer**, organize follow-up tasks on the **Task Board**, or export as Markdown.
+## Continue in a browser
 
-## PC and model behavior
+Keep DeepTutor and Nimi Home running on the PC that holds your materials. Sign in to the Web app with the same Nimi account. In Home, allow the DeepTutor Web app to use the PC learning workspace under **Integrations**. Individual permissions govern which learning records you can read or edit. If your PC workspace uses DeepTutor business accounts, its own login still applies.
 
-- DeepTutor runs natively on your PC and uses the Local or Cloud models you configure in Nimi.
-- Choose a model that supports the controls required by your current task. Rejected model requests are shown directly as errors; DeepTutor does not silently switch to another model.
-- After changing your embedding model, re-index existing Knowledge Bases before running retrieval queries.
+The browser uses the PC workspace for learning tasks. You can edit an unsent question during a brief disconnection and send it after reconnecting. Signing out closes that Web workspace. Your saved conversations and materials stay on the PC. Removing the program leaves its learning data in place.
 
-## Data handling and limitations
+## Models and privacy
 
-- **Local PC custody**: Conversations, uploaded documents, vector indexes, notebooks, Co-Writer drafts, reading workspaces, tasks, calendar items, and App settings stay on your PC inside `<Nimi data root>/app-hosts/*/apps/*/user-data/workspace/**`. Uninstalling the App package in Nimi removes only the managed executable package and leaves that workspace folder untouched until you delete it yourself.
-- **Model data flow**: Local Nimi routes keep inference on your machine. When using a Cloud model route configured in Nimi, only the prompt, retrieved excerpts, or attachments needed for that turn are sent to your chosen provider.
-- **Version display**: The in-App About badge reflects the upstream DeepTutor core version (`1.7.4`), while Nimi Home displays the Nimi App package version (`1.6.20`).
-- **Optional external tools**: Web search providers, optional local CLI subagents, and Manim/FFmpeg rendering remain user-configured on your PC and are unavailable until set up there.
-- **Browser remote access status**: DeepTutor `1.6.20` prepares the PC workspace provider (`deeptutor.workspace.v3`) for future remote browser access, but hosted Web access is not yet publicly published as part of this native package release. Once hosted Web is separately released and admitted, it will require DeepTutor `1.6.20` or later running in Nimi Home on your PC under the same account, along with source confirmation and Integration approval in Nimi Home.
+Local model routes process prompts on your device. With a cloud route, the configured provider receives the question and any excerpts or files needed for that task. Search services and tools such as video rendering may require additional setup on the PC.
 
-## Help and license
-
-DeepTutor is licensed under Apache-2.0, based on upstream [HKUDS/DeepTutor](https://github.com/HKUDS/DeepTutor) and adapted for Nimi in [nimiplatform/DeepTutor](https://github.com/nimiplatform/DeepTutor). Report issues and feedback at [GitHub Issues](https://github.com/nimiplatform/DeepTutor/issues).
+For help with a model, check **Nimi models**. For questions about a document, check its indexing status in **Knowledge Center**. Product issues can be reported in the [DeepTutor support repository](https://github.com/nimiplatform/DeepTutor/issues).

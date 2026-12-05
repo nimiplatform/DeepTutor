@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -44,6 +45,7 @@ import {
 import {
   ATTACHMENT_ACCEPT,
 } from "@/lib/doc-attachments";
+import { workspaceConnected, workspaceTextStatus, openWebModelSettings, watchWorkspaceConnection } from "@/lib/nimi/web-connection";
 import { useTranslation } from "react-i18next";
 
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
@@ -928,7 +930,8 @@ export default memo(function ChatComposer({
     (content: string) => {
       // Keyboard and button submissions share the same admission checks.
       // A refused submission must leave the draft in the input.
-      if (isStreaming && !awaitingUserReply) return false;
+      if (!workspaceConnected() || (isStreaming && !awaitingUserReply)) return false;
+      if (workspaceTextStatus() !== 'ready') { openWebModelSettings(); return false; }
       if (capabilityNeedsConfig && !capabilityConfigConfirmed) {
         onRequestConfigConfirm();
         return false;
@@ -1001,7 +1004,8 @@ export default memo(function ChatComposer({
   // mid-turn is sent (queued) and Stop moves to a button of its own.
   const queuing = Boolean(queueWhileStreaming) && isStreaming && !awaitingUserReply;
   const streamingBlocksSend = isStreaming && !awaitingUserReply && !(queuing && hasIntent);
-  const canSend = hasIntent && !streamingBlocksSend && !isConfigBlocked;
+  const connected = useSyncExternalStore(watchWorkspaceConnection, workspaceConnected, () => true);
+  const canSend = connected && hasIntent && !streamingBlocksSend && !isConfigBlocked;
 
   // `blocked` only exists once there is intent: without it the button stays
   // `idle` so an empty composer doesn't present a live send affordance. That
@@ -1672,7 +1676,7 @@ export default memo(function ChatComposer({
                   <button
                     type="button"
                     onClick={handleSendButtonClick}
-                    disabled={sendState === "idle"}
+                    disabled={!connected || sendState === "idle"}
                     className={`group relative ml-1 inline-grid h-8 w-8 shrink-0 place-items-center rounded-full transition-[background-color,box-shadow,transform] duration-200 active:scale-95 ${SEND_STATE_CLASS[sendState]}`}
                     aria-label={sendLabel}
                   >
