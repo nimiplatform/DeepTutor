@@ -245,6 +245,7 @@ test('tunnel allowlist and forwarder permit core learner workspace routes', asyn
   const h = await startHarness(t);
 
   const allowedCases = [
+    ['GET', '/api/modules'],
     ['GET', '/api/notebooks'],
     ['POST', '/api/notebooks/actions/add-record'],
     ['GET', '/api/knowledge-bases'],

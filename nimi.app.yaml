@@ -212,6 +212,9 @@ remote_access:
     - path: /api/memory/overview
       methods: [GET]
       kind: http
+    - path: /api/modules
+      methods: [GET]
+      kind: http
     - path: /api/notebooks
       methods: [GET, POST]
       kind: http

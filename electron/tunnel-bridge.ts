@@ -74,6 +74,7 @@ export const DEEPTUTOR_MANIFEST_TUNNEL_ROUTES: readonly ManifestTunnelRouteEntry
   { path: '/api/mastery-paths/topics/:path_id', methods: ['GET'], kind: 'http' },
   { path: '/api/mastery-paths/topics/:path_id/sessions', methods: ['GET'], kind: 'http' },
   { path: '/api/memory/overview', methods: ['GET'], kind: 'http' },
+  { path: '/api/modules', methods: ['GET'], kind: 'http' },
   { path: '/api/notebooks', methods: ['GET', 'POST'], kind: 'http' },
   { path: '/api/notebooks/:notebook_id', methods: ['DELETE', 'GET', 'PUT'], kind: 'http' },
   { path: '/api/notebooks/:notebook_id/export', methods: ['GET'], kind: 'http' },

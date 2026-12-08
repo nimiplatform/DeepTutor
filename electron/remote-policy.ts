@@ -4,7 +4,7 @@ export type BusinessMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type BusinessRoute = Readonly<{ id: string; method: BusinessMethod; template: string; operation: string; parameters: readonly string[] }>;
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete']);
 const domains: Record<string, string> = {
-  sessions: 'learning', dashboard: 'learning', capabilities: 'learning', books: 'learning', courses: 'learning',
+  sessions: 'learning', dashboard: 'learning', capabilities: 'learning', modules: 'learning', books: 'learning', courses: 'learning',
   calendar: 'learning', creations: 'learning', 'learning-journal': 'learning', 'task-board': 'learning',
   'mastery-paths': 'learning', 'question-notebook': 'learning', reading: 'learning', 'video-learning': 'learning',
   visualizers: 'learning', voice: 'learning',
@@ -115,6 +115,9 @@ function exposed(method: string, route: string): boolean {
   }
   if (domain === 'capabilities') {
     return route === '/api/capabilities/registered' && method === 'get';
+  }
+  if (domain === 'modules') {
+    return route === '/api/modules' && method === 'get';
   }
   if (domain === 'memory') {
     return route === '/api/memory/overview' && method === 'get';
