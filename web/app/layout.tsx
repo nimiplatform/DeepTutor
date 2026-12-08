@@ -11,6 +11,7 @@ import { WorkspaceNavigation } from "@/components/workspaces/WorkspaceNavigation
 import { AppShellProvider } from "@/context/AppShellContext";
 import { I18nClientBridge } from "@/i18n/I18nClientBridge";
 import WebBoundary from "@/components/nimi/WebBoundary";
+import DesktopShellMount from "@/components/nimi/DesktopShellMount";
 
 // Geist matches the public site (deeptutor.info) and stays crisp at the
 // small UI sizes the composer/toolbars use, unlike the rounder Jakarta.
@@ -53,7 +54,6 @@ export default function RootLayout({
       className={`${fontSans.variable} ${fontSerif.variable}`}
     >
       <head>
-        <link rel="stylesheet" href="/nimi-ui.css" />
         <ThemeScript />
       </head>
       <body
@@ -64,6 +64,7 @@ export default function RootLayout({
           <WebBoundary>{children}</WebBoundary>
         ) : (
           <AppShellProvider>
+            <DesktopShellMount />
             <SettingsReturnTracker />
             <WorkspaceNavigation />
             <MotionProvider>

@@ -18,6 +18,11 @@ import {
 import { apiUrl } from "@/lib/api";
 import { docIconFor, formatBytes } from "@/lib/doc-attachments";
 import {
+  downloadTunnelFile,
+  shouldFetchViaTunnel,
+  useTunnelFileUrl,
+} from "@/lib/use-tunnel-file-url";
+import {
   previewKindFor,
   resolveSourceUrl,
   type FilePreviewSource,
@@ -144,6 +149,20 @@ export default function KbFilePreview({
     () => (source ? previewKindFor(source) : null),
     [source],
   );
+  const needsBlobPreview =
+    kind === "pdf" ||
+    kind === "image" ||
+    kind === "video" ||
+    kind === "svg" ||
+    kind === "office-text" ||
+    kind === "docx" ||
+    kind === "xlsx";
+  const tunnelPreviewUrl = useTunnelFileUrl(
+    needsBlobPreview ? previewUrl : null,
+  );
+  const effectivePreviewUrl = needsBlobPreview ? tunnelPreviewUrl : previewUrl;
+  const waitingForTunnelUrl =
+    needsBlobPreview && Boolean(previewUrl) && !tunnelPreviewUrl;
 
   if (!source) {
     return (
@@ -202,6 +221,14 @@ export default function KbFilePreview({
     } catch {
       // clipboard rejected; ignore
     }
+  };
+
+  const downloadHref = tunnelPreviewUrl ?? previewUrl;
+  const handleDownloadClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!previewUrl || !shouldFetchViaTunnel(previewUrl)) return;
+    if (tunnelPreviewUrl && tunnelPreviewUrl.startsWith("blob:")) return;
+    event.preventDefault();
+    void downloadTunnelFile(previewUrl, source.filename);
   };
 
   return (
@@ -271,8 +298,9 @@ export default function KbFilePreview({
           <>
             <Tooltip label={t("Download")} side="top">
               <a
-                href={previewUrl}
+                href={downloadHref ?? previewUrl}
                 download={source.filename}
+                onClick={handleDownloadClick}
                 aria-label={t("Download")}
                 className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
               >
@@ -309,49 +337,51 @@ export default function KbFilePreview({
             url={null}
             reason="legacy"
           />
+        ) : waitingForTunnelUrl || !effectivePreviewUrl ? (
+          <PreviewLoading />
         ) : kind === "office-text" ? (
           <OfficePdfPreview
-            url={previewUrl}
+            url={effectivePreviewUrl}
             filename={source.filename}
             fallback={
               <OfficeTextPreview
                 filename={source.filename}
                 extractedText={source.extractedText}
                 extractedTextUrl={extractedTextUrl}
-                url={previewUrl}
+                url={effectivePreviewUrl}
               />
             }
           />
         ) : kind === "pdf" ? (
-          <PdfPreview url={previewUrl} filename={source.filename} />
+          <PdfPreview url={effectivePreviewUrl} filename={source.filename} />
         ) : kind === "docx" ? (
           <OfficePdfPreview
-            url={previewUrl}
+            url={effectivePreviewUrl}
             filename={source.filename}
-            fallback={<DocxPreview url={previewUrl} />}
+            fallback={<DocxPreview url={effectivePreviewUrl} />}
           />
         ) : kind === "xlsx" ? (
           <OfficePdfPreview
-            url={previewUrl}
+            url={effectivePreviewUrl}
             filename={source.filename}
-            fallback={<XlsxPreview url={previewUrl} />}
+            fallback={<XlsxPreview url={effectivePreviewUrl} />}
           />
         ) : kind === "image" ? (
-          <ImagePreview url={previewUrl} filename={source.filename} />
+          <ImagePreview url={effectivePreviewUrl} filename={source.filename} />
         ) : kind === "video" ? (
-          <VideoPreview url={previewUrl} filename={source.filename} />
+          <VideoPreview url={effectivePreviewUrl} filename={source.filename} />
         ) : kind === "svg" ? (
-          <SvgPreview url={previewUrl} filename={source.filename} />
+          <SvgPreview url={effectivePreviewUrl} filename={source.filename} />
         ) : kind === "markdown" ? (
           <div className="h-full overflow-y-auto">
-            <MarkdownPreview url={previewUrl} />
+            <MarkdownPreview url={effectivePreviewUrl} />
           </div>
         ) : kind === "code" || kind === "text" ? (
           <div className="h-full overflow-y-auto">
-            <TextPreview url={previewUrl} filename={source.filename} />
+            <TextPreview url={effectivePreviewUrl} filename={source.filename} />
           </div>
         ) : (
-          <FallbackPreview filename={source.filename} url={previewUrl} />
+          <FallbackPreview filename={source.filename} url={effectivePreviewUrl} />
         )}
       </div>
     </div>

@@ -135,6 +135,7 @@ const nextConfig = {
   // create/upload batches use dedicated streaming route handlers instead, so
   // their total size is not coupled to this in-memory clone limit.
   experimental: {
+    externalDir: true,
     ...(NIMI_PACKAGED_BUILD ? { isrFlushToDisk: false } : {}),
     proxyClientMaxBodySize: 210 * 1024 * 1024,
     // Agentic reads and full-draft edits routinely exceed Next's 30-second

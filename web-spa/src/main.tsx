@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import '../../web/app/globals.css';
 import '../../web/features/ui-layout/classic/classic.css';
 import '../../web/features/ui-layout/modern/modern.css';
-import '../../web/public/nimi-ui.css';
 import {
   DEFAULT_UI_LAYOUT,
   UI_LAYOUT_ATTRIBUTE,

@@ -3,8 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { parse as parseYaml } from 'yaml';
-import { nimiWebViteConfig } from '@nimiplatform/app-tools/web';
+import { nimiAppVitePlugin } from '@nimiplatform/app-tools/vite';
 import { readMobileAccess } from './scripts/mobile-config.mjs';
 
 const repoRoot = import.meta.dirname;
@@ -150,26 +149,25 @@ export default defineConfig(({ command, mode }) => {
     if (existsSync(localWebEnv)) process.loadEnvFile(localWebEnv);
   }
 
-  const manifest = parseYaml(readFileSync(path.join(repoRoot, 'nimi.app.yaml'), 'utf8'));
+  const pkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   const env = { ...process.env };
   if (env.NIMI_WEB_ARCHIVE) {
     env.NIMI_WEB_ARCHIVE = path.resolve(repoRoot, env.NIMI_WEB_ARCHIVE);
   }
-  const version = env.NIMI_WEB_VERSION ?? manifest.version;
+  const version = env.NIMI_WEB_VERSION ?? pkg.version;
   const serve = command === 'serve';
-  const nimiConfig = nimiWebViteConfig({ root: repoRoot, env, serve, release });
 
   const mobileConfig =
     !release && env.NIMI_DEV_REALM === 'local' ? JSON.stringify(readMobileAccess('local')) : '';
   const pdfjsWasmPath = release ? `/_releases/${version}/pdfjs/wasm/` : '/pdfjs/wasm/';
   const pdfjsCmapPath = release ? `/_releases/${version}/pdfjs/cmaps/` : '/pdfjs/cmaps/';
   const nodeEnv = serve ? 'development' : 'production';
+  const outDir = path.join(repoRoot, 'dist-web');
 
   return {
     root: spaRoot,
     publicDir: false,
-    base: nimiConfig.base ?? '/',
-    server: nimiConfig.server,
+    base: '/',
     css: {
       postcss: {
         plugins: [tailwindScopedPostcssPlugin()],
@@ -186,26 +184,28 @@ export default defineConfig(({ command, mode }) => {
       ],
     },
     define: {
-      ...nimiConfig.define,
       'process.env.NODE_ENV': JSON.stringify(nodeEnv),
       'process.env.NIMI_DEEPTUTOR_CARRIER': JSON.stringify('web'),
       'process.env.NEXT_PUBLIC_NIMI_CARRIER': JSON.stringify('web'),
       'process.env.NEXT_PUBLIC_APP_VERSION': JSON.stringify(String(version)),
-      'process.env.NEXT_PUBLIC_NIMI_WEB_CONFIG': JSON.stringify(''),
       'process.env.NEXT_PUBLIC_NIMI_MOBILE_CONFIG': JSON.stringify(mobileConfig),
       'process.env.NEXT_PUBLIC_PDFJS_WASM_PATH': JSON.stringify(pdfjsWasmPath),
       'process.env.NEXT_PUBLIC_PDFJS_CMAP_PATH': JSON.stringify(pdfjsCmapPath),
     },
     build: {
-      ...nimiConfig.build,
-      outDir: path.join(repoRoot, 'dist-web'),
+      outDir,
       emptyOutDir: true,
     },
     plugins: [
+      nimiAppVitePlugin({
+        root: repoRoot,
+        credentialMode: 'same-origin-cookie',
+        env,
+        release,
+      }),
       compactEnglishLocalePlugin(),
       react(),
       staticPublicAssetsPlugin({ release, version }),
-      ...(nimiConfig.plugins ?? []),
     ],
   };
 });

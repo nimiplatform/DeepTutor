@@ -926,7 +926,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       initialSettingsSettledRef.current = true;
     }
     try {
-      const statusResponse = await apiFetch(apiUrl("/api/system/status"));
+      const statusResponse = await apiFetch(apiUrl(process.env.NEXT_PUBLIC_NIMI_CARRIER === "web" ? "/api/settings/status" : "/api/system/status"));
       if (!isCurrent()) return;
       if (statusResponse.ok) {
         const payload = (await statusResponse.json()) as SystemStatus;
@@ -1732,7 +1732,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setSavedSignature(null);
         invalidateLLMOptionsCache();
         try {
-          const statusResponse = await apiFetch(apiUrl("/api/system/status"));
+          const statusResponse = await apiFetch(apiUrl(process.env.NEXT_PUBLIC_NIMI_CARRIER === "web" ? "/api/settings/status" : "/api/system/status"));
           if (statusResponse.ok) {
             setStatus((await statusResponse.json()) as SystemStatus);
           }
@@ -2014,7 +2014,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setDraft(cloneCatalog(payload.catalog));
         invalidateLLMOptionsCache();
         try {
-          const statusResponse = await apiFetch(apiUrl("/api/system/status"));
+          const statusResponse = await apiFetch(apiUrl(process.env.NEXT_PUBLIC_NIMI_CARRIER === "web" ? "/api/settings/status" : "/api/system/status"));
           if (!isCurrent()) return;
           if (statusResponse.ok) {
             const status = (await statusResponse.json()) as SystemStatus;

@@ -12,6 +12,11 @@ import { apiUrl } from "@/lib/api";
 import { apiFetch } from "@/lib/api";
 import { uploadMaterial } from "@/lib/reading-api";
 import { createReadingWorkspace } from "@/lib/reading-workspace-api";
+import {
+  downloadTunnelFile,
+  shouldFetchViaTunnel,
+  useTunnelFileUrl,
+} from "@/lib/use-tunnel-file-url";
 import Tooltip from "@/shared/ui/Tooltip";
 import {
   type FilePreviewSource,
@@ -144,6 +149,33 @@ export default function FilePreviewDrawer({
     : null;
   const downloadUrl = previewUrl;
   const previewKind = renderedSource ? previewKindFor(renderedSource) : null;
+  const needsBlobPreview =
+    previewKind === "pdf" ||
+    previewKind === "image" ||
+    previewKind === "video" ||
+    previewKind === "svg" ||
+    previewKind === "office-text" ||
+    previewKind === "docx" ||
+    previewKind === "xlsx";
+  const tunnelPreviewUrl = useTunnelFileUrl(
+    needsBlobPreview ? previewUrl : null,
+  );
+  const effectivePreviewUrl = needsBlobPreview ? tunnelPreviewUrl : previewUrl;
+  const waitingForTunnelUrl =
+    needsBlobPreview && Boolean(previewUrl) && !tunnelPreviewUrl;
+  const downloadHref = tunnelPreviewUrl ?? downloadUrl;
+  const handleDownloadClick = useCallback(
+    (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (!downloadUrl || !shouldFetchViaTunnel(downloadUrl)) return;
+      if (tunnelPreviewUrl && tunnelPreviewUrl.startsWith("blob:")) return;
+      event.preventDefault();
+      void downloadTunnelFile(
+        downloadUrl,
+        renderedSource?.filename || t("Attachment"),
+      );
+    },
+    [downloadUrl, renderedSource?.filename, t, tunnelPreviewUrl],
+  );
 
   const [copied, setCopied] = useState(false);
   const [openingInReader, setOpeningInReader] = useState(false);
@@ -268,8 +300,9 @@ export default function FilePreviewDrawer({
             {downloadUrl && (
               <Tooltip label={t("Download")} side="bottom">
                 <a
-                  href={downloadUrl}
+                  href={downloadHref ?? downloadUrl}
                   download={filename}
+                  onClick={handleDownloadClick}
                   aria-label={t("Download")}
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
                 >
@@ -323,7 +356,8 @@ export default function FilePreviewDrawer({
             {bodyMounted && (
               <PreviewBody
                 source={renderedSource}
-                previewUrl={previewUrl}
+                previewUrl={effectivePreviewUrl}
+                loadingTunnel={waitingForTunnelUrl}
                 kind={previewKind}
               />
             )}
@@ -342,10 +376,12 @@ export default function FilePreviewDrawer({
 const PreviewBody = memo(function PreviewBody({
   source,
   previewUrl,
+  loadingTunnel,
   kind,
 }: {
   source: FilePreviewSource;
   previewUrl: string | null;
+  loadingTunnel: boolean;
   kind: ReturnType<typeof previewKindFor> | null;
 }) {
   const filename = source.filename;
@@ -357,6 +393,14 @@ const PreviewBody = memo(function PreviewBody({
       rawExtractedTextUrl.startsWith("blob:")
         ? rawExtractedTextUrl
         : apiUrl(rawExtractedTextUrl);
+  }
+
+  if (loadingTunnel) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-[var(--background)]">
+        <Loader2 className="h-4 w-4 animate-spin text-[var(--muted-foreground)]" />
+      </div>
+    );
   }
 
   // Office docs lean on extracted_text and degrade gracefully via the

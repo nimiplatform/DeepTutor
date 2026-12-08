@@ -720,10 +720,8 @@ export function knowledgeBaseFilePath(
   kbName: string,
   filename: string,
 ): string {
-  return `/api/knowledge-bases/${encodeURIComponent(kbName)}/files/${filename
-    .split("/")
-    .map(encodeURIComponent)
-    .join("/")}${inKnowledgeLibrary() ? "?resource_library=true" : ""}`;
+  const query = `path=${encodeURIComponent(filename)}${inKnowledgeLibrary() ? "&resource_library=true" : ""}`;
+  return `/api/knowledge-bases/${encodeURIComponent(kbName)}/file?${query}`;
 }
 
 /** Build the `/api/...` path for extracted plain-text preview of a raw KB file. */
@@ -731,10 +729,8 @@ export function knowledgeBaseFilePreviewTextPath(
   kbName: string,
   filename: string,
 ): string {
-  return `/api/knowledge-bases/${encodeURIComponent(kbName)}/file-preview-text/${filename
-    .split("/")
-    .map(encodeURIComponent)
-    .join("/")}${inKnowledgeLibrary() ? "?resource_library=true" : ""}`;
+  const query = `path=${encodeURIComponent(filename)}${inKnowledgeLibrary() ? "&resource_library=true" : ""}`;
+  return `/api/knowledge-bases/${encodeURIComponent(kbName)}/file-preview-text?${query}`;
 }
 
 export interface KnowledgeTaskResponse {

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { getNimiShell } from "@nimiplatform/app-shell";
 import { readNimiVoices } from "@/lib/nimi-client";
 import { apiFetch, apiUrl } from "@/lib/api";
 
@@ -26,8 +27,13 @@ export default function NimiSpeechVoice() {
   useEffect(() => {
     void refresh();
     const changed = () => { void refresh(); };
+    const shell = getNimiShell();
+    shell?.addEventListener("nimi:slot-change", changed);
     window.addEventListener("deeptutor:nimi-models-changed", changed);
-    return () => window.removeEventListener("deeptutor:nimi-models-changed", changed);
+    return () => {
+      shell?.removeEventListener("nimi:slot-change", changed);
+      window.removeEventListener("deeptutor:nimi-models-changed", changed);
+    };
   }, [refresh]);
   const save = async (voice_id: string) => {
     setBusy(true); setError("");

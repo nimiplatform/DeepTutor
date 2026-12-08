@@ -1,6 +1,7 @@
+import { getNimiShell } from '@nimiplatform/app-shell'
 import { recoveryPrincipal } from './recovery-principal'
 import { workspaceStorageKey } from '../shared/storage/web-workspace'
-import { webBusinessCall, workspaceConnected } from './nimi/web-connection'
+import { workspaceConnected } from './nimi/web-connection'
 import { activeWorkspaceId } from './workspace-scope'
 import { fetchAuthStatus } from './auth'
 
@@ -29,18 +30,39 @@ export function currentWorkspaceDraftLocation(): WorkspaceDraftLocation {
 
 let retainedDraftOwner: string | null = null
 
+export function clearRetainedDraftOwner(): void {
+  retainedDraftOwner = null
+}
+
 async function key(workspaceId = activeWorkspaceId(), pathname = window.location.pathname): Promise<string> {
   const location = `${workspaceId}:${pathname}`
   if (process.env.NEXT_PUBLIC_NIMI_CARRIER === 'web') {
+    const identity = getNimiShell()?.snapshot.identity
+    if (identity?.status !== 'signed-in') {
+      retainedDraftOwner = null
+      throw new Error('Reconnect to your DeepTutor workspace to save drafts.')
+    }
+    const accountKey = identity.user?.accountId || identity.viewKey
+    if (!accountKey) {
+      retainedDraftOwner = null
+      throw new Error('Reconnect to your DeepTutor workspace to save drafts.')
+    }
     if (workspaceConnected()) {
-      const { draftOwner } = await webBusinessCall<{ draftOwner: string | null }>('workspace.draft-owner', {})
-      if (draftOwner !== null && !/^[a-f0-9]{64}$/.test(draftOwner)) throw new Error('Invalid DeepTutor draft owner.')
-      retainedDraftOwner = draftOwner
-      if (!draftOwner) {
-        const status = await fetchAuthStatus()
-        if (!status?.authenticated || !status.user_id) throw new Error('Sign in to the DeepTutor workspace to save drafts.')
+      const status = await fetchAuthStatus().catch(() => null)
+      if (status?.enabled) {
+        if (!status.authenticated || !status.user_id) {
+          retainedDraftOwner = null
+          throw new Error('Sign in to the DeepTutor workspace to save drafts.')
+        }
         retainedDraftOwner = 'user:' + status.user_id
+      } else {
+        retainedDraftOwner = `nimi:${accountKey}`
       }
+    } else if (
+      !retainedDraftOwner
+      || (retainedDraftOwner.startsWith('nimi:') && retainedDraftOwner !== `nimi:${accountKey}`)
+    ) {
+      retainedDraftOwner = `nimi:${accountKey}`
     }
     if (!retainedDraftOwner || (retainedDraftOwner.startsWith('user:') && recoveryPrincipal() !== retainedDraftOwner)) {
       throw new Error('Reconnect to your DeepTutor workspace to save drafts.')

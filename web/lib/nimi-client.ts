@@ -1,23 +1,8 @@
-import { isWebWorkspace, webBusinessCall } from "./nimi/web-connection";
-import { createNimiClient, type NimiLocalAppClient } from "@nimiplatform/sdk";
-import {
-  createNimiLocalAppStandardShellSurface,
-  installNimiShellRuntimeBridge,
-} from "@nimiplatform/kit/shell/renderer/bridge";
+import { getNimiShell, waitForNimiShell } from "@nimiplatform/app-shell";
+import type { NimiAIConfigSnapshot } from "@nimiplatform/sdk/ai";
+import type { NimiLocalAppClient } from "@nimiplatform/sdk";
 
 export const DEEPTUTOR_APP_ID = "org.nimiplatform.deeptutor";
-let client: NimiLocalAppClient | undefined;
-
-// Same generated reference wiring, initialized only in the Electron renderer.
-export function getNimiLocalAppClient(): NimiLocalAppClient {
-  if (!client) {
-    installNimiShellRuntimeBridge();
-    client = createNimiClient({
-      localApp: { standardShell: createNimiLocalAppStandardShellSurface() },
-    });
-  }
-  return client;
-}
 
 type ConnectionReader = {
   auth: {
@@ -33,17 +18,36 @@ type ConnectionReader = {
 /** Formal same-Host recovery read. Never changes configuration or starts AI. */
 export async function readNimiModelConfiguration(
   client?: ConnectionReader,
-) {
-  if(isWebWorkspace)return (await webBusinessCall<{configuration:Awaited<ReturnType<ConnectionReader["aiConfig"]["get"]>>}>("inspect",{})).configuration;
-  client ??= getNimiLocalAppClient();
-  const status = await client.auth.status();
-  if (!status.sessionBound) {
-    throw Object.assign(new Error(status.reasonCode), {
-      reasonCode: status.reasonCode,
-      actionHint: status.actionHint,
+): Promise<NimiAIConfigSnapshot> {
+  if (client) {
+    const status = await client.auth.status();
+    if (!status.sessionBound) {
+      throw Object.assign(new Error(status.reasonCode), {
+        reasonCode: status.reasonCode,
+        actionHint: status.actionHint,
+      });
+    }
+    return client.aiConfig.get();
+  }
+  const shell = getNimiShell() ?? await waitForNimiShell();
+  const scope = shell.scope;
+  if (!scope) {
+    throw Object.assign(new Error("runtime-service-unavailable"), {
+      reasonCode: "runtime-service-unavailable",
+      actionHint: "open_nimi_desktop_and_retry",
     });
   }
-  return client.aiConfig.get();
+  return scope.client.aiConfig.get({ slotId: "main" });
 }
 
-export function readNimiVoices(){return isWebWorkspace?webBusinessCall<Awaited<ReturnType<NimiLocalAppClient["aiConfig"]["listOptions"]>>>("voices",{}):getNimiLocalAppClient().aiConfig.listOptions({kind:"preset-voices"});}
+export async function readNimiVoices() {
+  const shell = getNimiShell() ?? await waitForNimiShell();
+  const scope = shell.scope;
+  if (!scope) {
+    throw new Error("Nimi session is unavailable.");
+  }
+  return scope.client.aiConfig.listOptions({
+    kind: "preset-voices",
+    slotId: "speech",
+  });
+}

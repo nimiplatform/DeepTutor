@@ -3,8 +3,18 @@ const isRemoteWorkspace = () => process.env.NEXT_PUBLIC_NIMI_CARRIER === 'web';
 
 /** This opaque partition label is data isolation, never authentication or server authorization. */
 export function bindBrowserWorkspaceStorage(value: string) {
-  if (namespace !== undefined || !/^[a-f0-9]{64}$/.test(value)) throw new Error('Invalid DeepTutor browser workspace binding');
+  if (!/^[a-f0-9]{64}$/.test(value)) {
+    throw new Error('Invalid DeepTutor browser workspace binding');
+  }
+  if (namespace === value) return;
+  if (namespace !== undefined) {
+    throw new Error('Invalid DeepTutor browser workspace binding');
+  }
   namespace = value;
+}
+
+export function resetBrowserWorkspaceStorage() {
+  namespace = undefined;
 }
 export function workspaceStorageKey(key: string): string {
   if (!isRemoteWorkspace()) return key;

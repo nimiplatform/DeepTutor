@@ -3,6 +3,10 @@
 import { Download, FileQuestion } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { docIconFor } from "@/lib/doc-attachments";
+import {
+  downloadTunnelFile,
+  shouldFetchViaTunnel,
+} from "@/lib/use-tunnel-file-url";
 
 /**
  * Last-resort preview: a centred icon + filename + Download CTA. Used for
@@ -44,6 +48,11 @@ export default function FallbackPreview({
         <a
           href={url}
           download={filename}
+          onClick={(event) => {
+            if (!shouldFetchViaTunnel(url)) return;
+            event.preventDefault();
+            void downloadTunnelFile(url, filename);
+          }}
           className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)]/40 hover:text-[var(--primary)]"
         >
           <Download size={13} strokeWidth={1.7} />
