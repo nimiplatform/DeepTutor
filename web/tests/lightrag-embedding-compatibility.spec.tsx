@@ -108,7 +108,7 @@ it("shows detail guidance while files and downloads remain accessible", async ()
   fireEvent.click(await screen.findByText("paper.txt"));
   expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute(
     "href",
-    expect.stringContaining("/knowledge-bases/papers/files/paper.txt"),
+    expect.stringContaining("/api/knowledge-bases/papers/file?path=paper.txt"),
   );
 });
 

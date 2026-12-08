@@ -151,6 +151,42 @@ def test_source_allowlist_and_output_traversal(monkeypatch, tmp_path: Path) -> N
     assert traversal.value.status_code == 404
 
 
+def test_kb_query_path_preview_allowed_only_for_kb_file_route(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from deeptutor.api.routers import knowledge
+
+    kb_file = tmp_path / "raw" / "sub" / "report.docx"
+    kb_file.parent.mkdir(parents=True)
+    kb_file.write_bytes(b"office")
+    resolved_calls: list[tuple[str, str]] = []
+
+    def fake_resolve_kb_raw_file(kb_name: str, rel_path: str) -> Path:
+        resolved_calls.append((kb_name, rel_path))
+        return kb_file
+
+    monkeypatch.setattr(knowledge, "_resolve_kb_raw_file_or_404", fake_resolve_kb_raw_file)
+    monkeypatch.setattr(file_preview, "_cache_dir", lambda: tmp_path / "cache")
+
+    resolved = file_preview._source_path(
+        "/api/knowledge-bases/papers/file?path=sub%2Freport.docx&dt_workspace=",
+        _request("dt_workspace="),
+    )
+    assert resolved == (kb_file, "report.docx", tmp_path / "cache")
+    assert resolved_calls == [("papers", "sub/report.docx")]
+
+    # Non-KB paths and legacy /files/... routes must still reject a `path` query param.
+    for invalid_source in (
+        "/files/outputs/report.docx?path=sub%2Freport.docx",
+        "/api/knowledge-bases/papers/files/report.docx?path=sub%2Freport.docx",
+        "/api/knowledge-bases/papers/file?path=a.docx&path=b.docx",
+    ):
+        with pytest.raises(file_preview.HTTPException) as rejected:
+            file_preview._source_path(invalid_source, _request())
+        assert rejected.value.status_code == 400
+        assert rejected.value.detail == "Invalid preview source query"
+
+
 def test_get_and_post_return_pdf(monkeypatch, tmp_path: Path) -> None:
     source = tmp_path / "report.docx"
     source.write_bytes(b"office")

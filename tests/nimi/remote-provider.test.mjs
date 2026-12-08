@@ -1,172 +1,374 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createServer } from 'node:http';
-import { mkdtemp, readdir, rmdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import http, { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
 import WebSocket, { WebSocketServer } from 'ws';
-import { randomUUID } from 'node:crypto';
-import { build } from 'esbuild';
+import { parse } from 'yaml';
 import { tsImport } from 'tsx/esm/api';
-const { DeepTutorWebProvider } = await tsImport('../../electron/remote-provider.ts', import.meta.url);
+import { REMOTE_TUNNEL_STREAM_KIND, matchTunnelRoute } from '@nimiplatform/kit/shell/electron/main';
 
-async function harness(t, accountEnabled = false) {
-  const requests=[];
-  const socketMessages=[], socketCookies=[];
-  const server=createServer(async(req,res)=>{
-    const chunks=[]; for await(const chunk of req)chunks.push(chunk);
-    requests.push({path:req.url,cookie:req.headers.cookie,body:Buffer.concat(chunks)});
-    if (req.url === '/api/auth/status') {
-      res.setHeader('content-type','application/json');
-      res.end(JSON.stringify({enabled:accountEnabled,authenticated:!accountEnabled})); return;
-    }
-    if(req.url==='/api/auth/login'){res.setHeader('set-cookie','dt_token=business-session; HttpOnly; SameSite=Strict');res.end('{"ok":true}');return;}
-    res.setHeader('content-type','application/octet-stream');res.end(Buffer.concat(chunks).length?Buffer.concat(chunks):Buffer.from('学习记录 · original'));
+const {
+  DEEPTUTOR_MANIFEST_TUNNEL_ROUTES,
+  DEEPTUTOR_TUNNEL_ROUTES,
+  createTunnelAuthForwarder,
+} = await tsImport('../../electron/tunnel-bridge.ts', import.meta.url);
+const { isExposedBusinessHttpRoute } = await tsImport('../../electron/remote-policy.ts', import.meta.url);
+
+function localRequest(baseUrl, pathAndQuery, { method = 'GET', headers = {}, body } = {}) {
+  const target = new URL(pathAndQuery, baseUrl);
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: target.hostname,
+        port: Number(target.port),
+        method,
+        path: target.pathname + target.search,
+        headers,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks),
+          });
+        });
+      },
+    );
+    req.once('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
   });
-  const sockets = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
-  server.on('upgrade', (request, socket, head) => {
-    if (request.url.includes('refuse=1')) { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return; }
+}
+
+async function startHarness(t) {
+  const requests = [];
+  const socketMessages = [];
+  const socketCookies = [];
+
+  const backend = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+    requests.push({ method: req.method, url: req.url, cookie: req.headers.cookie, origin: req.headers.origin, body });
+    if (req.url === '/api/system/status') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ backend: { status: 'online' } }));
+      return;
+    }
+    res.setHeader('set-cookie', 'dt_token=should-be-stripped; HttpOnly');
+    res.setHeader('content-type', 'application/octet-stream');
+    res.end(body.length ? body : Buffer.from('学习记录 · original'));
+  });
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
+  backend.on('upgrade', (request, socket, head) => {
     socketCookies.push(request.headers.cookie);
-    sockets.handleUpgrade(request, socket, head, connection => {
-      connection.on('message', data => { socketMessages.push(data.toString()); connection.send(JSON.stringify({ type: 'received', bytes: data.length })); });
+    wss.handleUpgrade(request, socket, head, (connection) => {
+      connection.on('message', (data) => {
+        socketMessages.push(data.toString());
+        connection.send(JSON.stringify({ type: 'received', bytes: data.length }));
+      });
     });
   });
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const origin=`http://127.0.0.1:${server.address().port}`;
-  const root=await mkdtemp(join(tmpdir(),'deeptutor-provider-test-'));
-  const provider=new DeepTutorWebProvider({integration:{registerProvider:async()=>{},pollProvider:()=>new Promise(()=>{})},aiConfig:{get:async()=>({config:null,revision:'1',effectiveSelections:[]})}},
-    {ready:true,socket:(path,cookie)=>new WebSocket(origin.replace('http:','ws:')+path,{headers:cookie?{cookie:`dt_token=${cookie}`}:{}}),request:(path,init,cookie)=>fetch(origin+path,{...init,headers:{...init.headers,...(cookie?{cookie:`dt_token=${cookie}`}:{})}})},root);
-  t.after(async()=>{await provider.close();await new Promise(resolve=>server.close(resolve));assert.deepEqual(await readdir(root),[]);await rmdir(root);});
-  const open=async(owner)=>(await provider.dispatch(owner,'workspace.open',{})).id;
-  const result=async(owner,sessionId,id)=>{
-    let offset=0,bytes=[];
-    for(let count=0;count<200;count++){
-      const value=await provider.dispatch(owner,'request.read',{sessionId,id,offset});
-      assert.notEqual(value.state,'failed',value.error);
-      if(value.data){const chunk=Buffer.from(value.data,'base64');bytes.push(chunk);offset+=chunk.length;assert.equal(value.nextOffset,offset);continue;}
-      if(value.state==='completed')return {body:Buffer.concat(bytes),headers:value.headers};
-      await new Promise(resolve=>setTimeout(resolve,5));
-    }
-    throw new Error('Test request did not complete');
-  };
-  const request=(owner,sessionId,id,route,operation='learning.read',bodyId)=>provider.dispatch(owner,operation,{sessionId,requestId:id,route,parameters:{},query:'',headers:{},...(bodyId?{bodyId}:{})});
-  return {provider,requests,open,result,request,socketMessages,socketCookies};
+
+  await new Promise((resolve) => backend.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${backend.address().port}`;
+  const token = 'a'.repeat(64);
+  const forwarder = await createTunnelAuthForwarder({
+    targetOrigin: origin,
+    token,
+    routes: DEEPTUTOR_TUNNEL_ROUTES,
+  });
+
+  t.after(async () => {
+    await forwarder.close();
+    wss.close();
+    await new Promise((resolve) => backend.close(resolve));
+  });
+
+  return { forwarder, requests, socketMessages, socketCookies, token };
 }
-test('draft partition follows the verified single-user PC mode and the Runtime caller', async(t) => {
-  const h = await harness(t);
-  const first = await h.provider.dispatch('reader-a', 'inspect', {});
-  const second = await h.provider.dispatch('reader-b', 'inspect', {});
-  assert.match(first.singleUserDraftOwner, /^[a-f0-9]{64}$/);
-  assert.notEqual(first.singleUserDraftOwner, second.singleUserDraftOwner);
-  const session = await h.open('reader-a');
-  await assert.rejects(h.request('reader-a', session, randomUUID(), 'GET /api/auth/users', 'learning.read'), /not exposed/);
-  assert.deepEqual(h.requests.map(item => item.path), ['/api/auth/status', '/api/auth/status']);
-  const multi = await harness(t, true);
-  assert.equal((await multi.provider.dispatch('reader-a', 'inspect', {})).singleUserDraftOwner, null);
-  assert.deepEqual(multi.requests.map(item => item.path), ['/api/auth/status']);
-});
-test('consumer and business-session isolation protect transferred bodies and response records',async(t)=>{
-  const h=await harness(t),a=await h.open('caller-a'),b=await h.open('caller-b');
-  const upload=await h.provider.dispatch('caller-a','upload',{sessionId:a,action:'begin',size:3});
-  await assert.rejects(h.provider.dispatch('caller-b','upload',{sessionId:b,action:'append',id:upload.id,offset:0,data:'YWJj'}),/Unknown/);
-  await assert.rejects(h.provider.dispatch('caller-b','upload',{sessionId:a,action:'append',id:upload.id,offset:0,data:'YWJj'}),/session ended/);
-  const id=randomUUID();await h.request('caller-a',a,id,'GET /api/sessions');await h.result('caller-a',a,id);
-  assert.equal((await h.provider.dispatch('caller-b','request.read',{sessionId:b,id,offset:0})).state,'unknown');
-});
-test('ordered upload and response chunks preserve real Unicode bytes and never repeat a submitted request',async(t)=>{
-  const h=await harness(t),session=await h.open('caller');const bytes=Buffer.from('雨后学习笔记\n'.repeat(35000));
-  const {id:bodyId}=await h.provider.dispatch('caller','upload',{sessionId:session,action:'begin',size:bytes.length});
-  for(let offset=0;offset<bytes.length;offset+=65536)await h.provider.dispatch('caller','upload',{sessionId:session,action:'append',id:bodyId,offset,data:bytes.subarray(offset,offset+65536).toString('base64')});
-  await h.provider.dispatch('caller','upload',{sessionId:session,action:'finish',id:bodyId});
-  const id=randomUUID();await h.request('caller',session,id,'POST /api/books','learning.write',bodyId);
-  const response=await h.result('caller',session,id);assert.deepEqual(response.body,bytes);
-  await assert.rejects(h.request('caller',session,id,'POST /api/books','learning.write'),/original request/);
-  assert.equal(h.requests.length,1);
-});
-test('optional DeepTutor business login cookie stays in its own PC logical session',async(t)=>{
-  const h=await harness(t),a=await h.open('caller'),b=await h.open('caller');
-  const login=randomUUID();await h.request('caller',a,login,'POST /api/auth/login','accounts.write');
-  const loggedIn=await h.result('caller',a,login);assert.equal(loggedIn.headers['set-cookie'],undefined);assert.equal(loggedIn.body.toString(),'{"ok":true}');
-  const first=randomUUID();await h.request('caller',a,first,'GET /api/sessions');await h.result('caller',a,first);
-  const second=randomUUID();await h.request('caller',b,second,'GET /api/sessions');await h.result('caller',b,second);
-  assert.equal(h.requests[1].cookie,'dt_token=business-session');assert.equal(h.requests[2].cookie,undefined);
-  await h.provider.dispatch('caller','workspace.close',{id:a});
-  await assert.rejects(h.request('caller',a,randomUUID(),'GET /api/sessions'),/session ended/);
-  assert.equal(h.requests.length,3);
-});
 
-
-test('a large image-grading payload crosses ordered uploads and reaches the real WebSocket once',async(t)=>{
-  const h=await harness(t),session=await h.open('learner'),socketId=randomUUID();
-  await h.provider.dispatch('learner','socket.open',{sessionId:session,id:socketId,path:'/ws/questions/judge'});
-  const original=JSON.stringify({question:'解释图片中的解题过程',user_answer:'请逐步检查',user_answer_images:[{base64:Buffer.alloc(700*1024,165).toString('base64'),url:null,filename:'answer.png',mime_type:'image/png'}],language:'zh'});
-  const bytes=Buffer.from(original);
-  assert.ok(bytes.length>128*1024);
-  const {id:uploadId}=await h.provider.dispatch('learner','upload',{sessionId:session,action:'begin',size:bytes.length});
-  for(let offset=0;offset<bytes.length;offset+=65536)await h.provider.dispatch('learner','upload',{sessionId:session,action:'append',id:uploadId,offset,data:bytes.subarray(offset,offset+65536).toString('base64')});
-  await h.provider.dispatch('learner','upload',{sessionId:session,action:'finish',id:uploadId});
-  assert.deepEqual(await h.provider.dispatch('learner','socket.send',{sessionId:session,id:socketId,sequence:0,uploadId}),{sequence:1});
-  for(let i=0;i<100&&!h.socketMessages.length;i++)await new Promise(r=>setTimeout(r,5));
-  assert.deepEqual(h.socketMessages,[original]);
-  await assert.rejects(h.provider.dispatch('learner','socket.send',{sessionId:session,id:socketId,sequence:0,uploadId}),/sequence/);
-  await assert.rejects(h.provider.dispatch('learner','upload',{sessionId:session,action:'release',id:uploadId}),/Unknown/);
-  assert.equal(h.socketMessages.length,1);
-  // Server receipt and client receipt are separate socket events. Poll the
-  // public read sequence until the actual echo arrives, as the consumer does.
-  let readSequence=0,echoReceived=false;
-  for(let i=0;i<100&&!echoReceived;i++){
-    const events=await h.provider.dispatch('learner','socket.read',{sessionId:session,id:socketId,sequence:readSequence});
-    readSequence=events.sequence;
-    echoReceived=events.messages.some(message=>JSON.parse(message).bytes===bytes.length);
-    if(!echoReceived)await new Promise(resolve=>setTimeout(resolve,5));
+test('nimi.app.yaml remote_access.routes stays 1:1 with DEEPTUTOR_MANIFEST_TUNNEL_ROUTES and has zero positional wildcards', async () => {
+  const manifest = parse(await readFile(new URL('../../nimi.app.yaml', import.meta.url), 'utf8'));
+  assert.equal(manifest.remote_access?.mode, 'pc-app-tunnel');
+  assert.deepEqual(manifest.remote_access.routes, DEEPTUTOR_MANIFEST_TUNNEL_ROUTES);
+  assert.ok(DEEPTUTOR_MANIFEST_TUNNEL_ROUTES.length > 0 && DEEPTUTOR_MANIFEST_TUNNEL_ROUTES.length <= 128);
+  for (const route of DEEPTUTOR_MANIFEST_TUNNEL_ROUTES) {
+    assert.doesNotMatch(route.path, /\/:p[1-9]\d*(?:\/|$)/, `Positional wildcard forbidden: ${route.path}`);
+    assert.doesNotMatch(route.path, /\*/, `Asterisk wildcard forbidden: ${route.path}`);
   }
-  assert.ok(echoReceived);
-  await h.provider.dispatch('learner','socket.close',{sessionId:session,id:socketId});
-  assert.equal(h.socketMessages.length,1,'transport close does not invent a durable-turn cancel message');
 });
 
-test('uploaded WebSocket payloads retain both consumer and logical-session ownership',async(t)=>{
-  const h=await harness(t),a=await h.open('same-owner'),b=await h.open('same-owner');
-  const {id:uploadId}=await h.provider.dispatch('same-owner','upload',{sessionId:a,action:'begin',size:2});
-  await h.provider.dispatch('same-owner','upload',{sessionId:a,action:'append',id:uploadId,offset:0,data:'e30='});
-  await h.provider.dispatch('same-owner','upload',{sessionId:a,action:'finish',id:uploadId});
-  const socketId=randomUUID();await h.provider.dispatch('same-owner','socket.open',{sessionId:b,id:socketId,path:'/ws'});
-  await assert.rejects(h.provider.dispatch('same-owner','socket.send',{sessionId:b,id:socketId,sequence:0,uploadId}),/Unknown/);
-  assert.equal(h.socketMessages.length,0);
-  await h.provider.dispatch('same-owner','socket.close',{sessionId:b,id:socketId});
+test('tunnel allowlist and forwarder strictly reject every RCE, SSRF, install, multi-user, and admin route with 403', async (t) => {
+  const h = await startHarness(t);
+
+  const forbiddenCases = [
+    // Subagents (RCE)
+    ['GET', '/api/subagents/detect'],
+    ['GET', '/api/subagents/backends/options'],
+    ['POST', '/api/subagents/backends/claude/sync'],
+    ['GET', '/api/subagents/connections'],
+    ['POST', '/api/subagents/connections'],
+    ['DELETE', '/api/subagents/connections/claude'],
+    ['POST', '/api/subagents/connections/claude/message'],
+    ['GET', '/api/subagents/settings'],
+    ['PUT', '/api/subagents/settings'],
+    // Space CLI apps & MCP (RCE / install)
+    ['GET', '/api/space/cli-apps/apps'],
+    ['DELETE', '/api/space/cli-apps/apps/codex'],
+    ['PUT', '/api/space/cli-apps/apps/codex/enabled'],
+    ['GET', '/api/space/cli-apps/catalog'],
+    ['POST', '/api/space/cli-apps/catalog/codex/install'],
+    ['GET', '/api/space/mcp/servers'],
+    ['POST', '/api/space/mcp/catalog/server-1/install'],
+    ['POST', '/api/space/mcp/servers/test/authorize'],
+    // Dangerous settings (SSRF / install / provider / network / workspace)
+    ['GET', '/api/settings/mineru'],
+    ['PUT', '/api/settings/mineru'],
+    ['POST', '/api/settings/mineru/test'],
+    ['POST', '/api/settings/mineru/models/download'],
+    ['GET', '/api/settings/document-parsing'],
+    ['PUT', '/api/settings/document-parsing'],
+    ['POST', '/api/settings/document-parsing/install'],
+    ['POST', '/api/settings/document-parsing/test'],
+    ['POST', '/api/settings/document-parsing/docling/test'],
+    ['POST', '/api/settings/document-parsing/tika/test'],
+    ['POST', '/api/settings/test-provider'],
+    ['GET', '/api/settings/network'],
+    ['PUT', '/api/settings/network'],
+    ['GET', '/api/settings/catalog'],
+    ['PUT', '/api/settings/catalog'],
+    ['GET', '/api/settings/web-fetch'],
+    ['PUT', '/api/settings/web-fetch'],
+    ['POST', '/api/settings/video-learning/test-invidious'],
+    ['POST', '/api/settings/providers'],
+    ['PUT', '/api/settings/workspace'],
+    // Auth user admin & multi-user
+    ['GET', '/api/auth/users'],
+    ['POST', '/api/auth/users'],
+    ['DELETE', '/api/auth/users/alice'],
+    ['PUT', '/api/auth/users/alice/role'],
+    ['PUT', '/api/auth/users/alice/password'],
+    ['POST', '/api/auth/users/batch-delete'],
+    ['POST', '/api/auth/users/import'],
+    ['GET', '/api/multi-user/users'],
+    ['GET', '/api/multi-user/guardians'],
+    ['POST', '/api/multi-user/guardians'],
+    ['POST', '/api/multi-user/admin/skills/install'],
+    ['POST', '/api/multi-user/learners/u1/credentials/reset'],
+    // Skills & plugins & visualizer install/exec
+    ['POST', '/api/skills/install'],
+    ['POST', '/api/skills/create'],
+    ['PUT', '/api/skills/custom-skill'],
+    ['DELETE', '/api/skills/custom-skill'],
+    ['GET', '/api/plugins/catalog'],
+    ['POST', '/api/plugins/p1/install'],
+    ['POST', '/api/plugins/p1/enable'],
+    ['POST', '/api/plugins/p1/approve'],
+    ['POST', '/api/plugins/p1/exec'],
+    ['GET', '/api/plugins/p1/exec'],
+    ['POST', '/api/visualizers/import'],
+    ['POST', '/api/visualizers/bundled/v1/install'],
+    // SSRF & local filesystem connectors & KB config
+    ['GET', '/api/knowledge-bases/my-kb/config'],
+    ['PUT', '/api/knowledge-bases/my-kb/config'],
+    ['POST', '/api/reading/library/import-urls'],
+    ['POST', '/api/knowledge-bases/connect-folder'],
+    ['POST', '/api/knowledge-bases/probe-folder'],
+    ['POST', '/api/knowledge-bases/kb1/link-folder'],
+    ['POST', '/api/knowledge-bases/kb1/web-source'],
+    ['POST', '/api/video-learning/materials/resolve'],
+    // System & admin
+    ['GET', '/api/system/status'],
+    ['GET', '/api/system/runtime'],
+    ['POST', '/api/system/update'],
+    ['GET', '/api/admin/users'],
+    ['POST', '/api/admin/users'],
+  ];
+
+  for (const [method, routePath] of forbiddenCases) {
+    assert.equal(
+      matchTunnelRoute(DEEPTUTOR_TUNNEL_ROUTES, REMOTE_TUNNEL_STREAM_KIND.HTTP, method, routePath),
+      false,
+      `Manifest tunnel routes must reject ${method} ${routePath}`,
+    );
+    assert.equal(
+      isExposedBusinessHttpRoute(method, routePath),
+      false,
+      `remote-policy must reject ${method} ${routePath}`,
+    );
+    const resp = await localRequest(h.forwarder.baseUrl, routePath, {
+      method,
+      body: method === 'GET' || method === 'DELETE' ? undefined : '{}',
+    });
+    assert.equal(resp.status, 403, `Forwarder must return 403 for ${method} ${routePath}`);
+  }
+
+  // Static sibling routes that share a shape with parameterized KB routes (including percent-encoded
+  // spellings) must still be denied at the remote-policy & forwarder boundary (403).
+  const shadowedDeniedCases = [
+    ['GET', '/api/knowledge-bases/kiwix-catalog'],
+    ['GET', '/api/knowledge-bases/%6biwix-catalog'],
+    ['GET', '/api/knowledge-bases/kiwix-articles'],
+    ['GET', '/api/knowledge-bases/configs'],
+    ['GET', '/api/knowledge-bases/%63onfigs'],
+    ['GET', '/api/knowledge-bases/rag-providers'],
+    ['GET', '/api/knowledge-bases/%72ag-providers'],
+    ['POST', '/api/knowledge-bases/rag-pipelines/files/preflight'],
+    ['GET', '/api/knowledge-bases/rag-pipelines/files/preflight'],
+    ['GET', '/api/knowledge-bases/%72ag-pipelines/files/preflight'],
+    ['GET', '/api/knowledge-bases/my-kb/%63onfig'],
+    ['PUT', '/api/knowledge-bases/my-kb/%63onfig'],
+    ['GET', '/api/knowledge-bases/../etc'],
+    ['GET', '/api/knowledge-bases/%2e%2e/files'],
+  ];
+  for (const [method, routePath] of shadowedDeniedCases) {
+    assert.equal(
+      isExposedBusinessHttpRoute(method, routePath),
+      false,
+      `remote-policy must reject shadowed KB route ${method} ${routePath}`,
+    );
+    const resp = await localRequest(h.forwarder.baseUrl, routePath, {
+      method,
+      body: method === 'GET' ? undefined : '{}',
+    });
+    assert.equal(resp.status, 403, `Forwarder must return 403 for shadowed KB route ${method} ${routePath}`);
+  }
+  assert.equal(h.requests.length, 0);
 });
 
-test('refused WebSocket handshakes release capacity and unknown endpoints never connect',async(t)=>{
-  const h=await harness(t),session=await h.open('learner');
-  await assert.rejects(h.provider.dispatch('learner','socket.open',{sessionId:session,id:randomUUID(),path:'https://other.invalid/ws'}),/Unknown/);
-  await assert.rejects(h.provider.dispatch('learner','socket.open',{sessionId:session,id:randomUUID(),path:'/api/private'}),/Unknown/);
-  for(let i=0;i<18;i++)await assert.rejects(h.provider.dispatch('learner','socket.open',{sessionId:session,id:randomUUID(),path:'/ws?refuse=1'}),/unavailable/);
-  const id=randomUUID();await h.provider.dispatch('learner','socket.open',{sessionId:session,id,path:'/ws'});
-  await h.provider.dispatch('learner','socket.close',{sessionId:session,id});
-  assert.equal(h.socketCookies.length,1);
+test('tunnel allowlist and forwarder permit core learner workspace routes', async (t) => {
+  const h = await startHarness(t);
+
+  const allowedCases = [
+    ['GET', '/api/notebooks'],
+    ['POST', '/api/notebooks/actions/add-record'],
+    ['GET', '/api/knowledge-bases'],
+    ['GET', '/api/knowledge-bases/physics/files/notes.pdf'],
+    ['GET', '/api/knowledge-bases/physics/file?path=sub%2Fdoc.pdf'],
+    ['DELETE', '/api/knowledge-bases/physics/file?path=sub%2Fdoc.pdf'],
+    ['GET', '/api/knowledge-bases/physics/file-preview-text?path=sub%2Fdoc.pdf'],
+    ['GET', '/api/knowledge-bases/configs-history/files'],
+    ['GET', '/api/knowledge-bases/kiwix-research/files'],
+    ['GET', '/api/documents'],
+    ['GET', '/api/documents/doc-1'],
+    ['GET', '/api/learning-journal'],
+    ['GET', '/api/reading/materials'],
+    ['GET', '/api/reading/materials/m-1/render'],
+    ['GET', '/api/question-notebook/entries'],
+    ['POST', '/api/question-notebook/practice/questions/q-1/check'],
+    ['GET', '/api/mastery-paths/topics'],
+    ['GET', '/api/books'],
+    ['GET', '/api/books/b-1/pages/p-1'],
+    ['GET', '/api/sessions'],
+    ['GET', '/api/dashboard/learning-index'],
+    ['GET', '/api/creations/drafts/d-1'],
+    ['GET', '/api/visualizers/list'],
+    ['POST', '/api/voice/tts'],
+    ['GET', '/files/library/f-1/download'],
+    ['PUT', '/api/settings/nimi-speech-voice'],
+    ['GET', '/api/settings/status'],
+  ];
+
+  for (const [method, routePath] of allowedCases) {
+    assert.equal(
+      matchTunnelRoute(DEEPTUTOR_TUNNEL_ROUTES, REMOTE_TUNNEL_STREAM_KIND.HTTP, method, routePath),
+      true,
+      `Manifest tunnel routes must allow ${method} ${routePath}`,
+    );
+    const pathname = routePath.split('?', 1)[0];
+    assert.equal(
+      isExposedBusinessHttpRoute(method, pathname),
+      true,
+      `remote-policy must allow ${method} ${pathname}`,
+    );
+    const resp = await localRequest(h.forwarder.baseUrl, routePath, {
+      method,
+      body: method === 'GET' || method === 'DELETE' ? undefined : '{}',
+    });
+    assert.equal(resp.status, 200, `Forwarder must return 200 for ${method} ${routePath}`);
+  }
+  assert.equal(h.requests.length, allowedCases.length);
 });
 
+test('remote-policy and tunnel forwarder allow double-dot filenames (Physics..Notes) while rejecting traversal segments', async (t) => {
+  const h = await startHarness(t);
 
-test('the Web learning socket stages a large image command and sends the original data once',async(t)=>{
-  const h=await harness(t),sessionId=await h.open('browser-learner'),calls=[];
-  const previousLocation=globalThis.location,previousCall=globalThis.__deepTutorTestCall;
-  globalThis.location={href:'https://deeptutor.test/',host:'deeptutor.test'};
-  globalThis.__deepTutorTestCall=(operation,input)=>{calls.push({operation,input});return h.provider.dispatch('browser-learner',operation,{...input,sessionId});};
-  t.after(()=>{if(previousLocation===undefined)delete globalThis.location;else globalThis.location=previousLocation;if(previousCall===undefined)delete globalThis.__deepTutorTestCall;else globalThis.__deepTutorTestCall=previousCall;});
-  const built=await build({entryPoints:['web/lib/nimi/web-socket.ts'],bundle:true,platform:'browser',format:'esm',write:false,plugins:[{name:'public-business-port',setup(builder){
-    builder.onResolve({filter:/^\.\/web-connection$/},()=>({path:'business-port',namespace:'test-port'}));
-    builder.onLoad({filter:/.*/,namespace:'test-port'},()=>({contents:'export const isWebWorkspace=true; export const webBusinessCall=(operation,input)=>globalThis.__deepTutorTestCall(operation,input);'}));
-  }}]});
-  const {createLearningSocket}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
-  const socket=createLearningSocket('wss://deeptutor.test/ws/questions/judge');
-  const opened=new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',()=>reject(new Error('Socket did not open')),{once:true});});
-  await opened;
-  const original=JSON.stringify({question:'图片批改',user_answer_images:[{base64:Buffer.alloc(240*1024,137).toString('base64'),filename:'解答.png',mime_type:'image/png'}]});
-  const received=new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('No real WS acknowledgement')),4000);socket.addEventListener('message',()=>{clearTimeout(timer);resolve();},{once:true});});
-  socket.send(original);await received;
-  assert.deepEqual(h.socketMessages,[original]);
-  const sent=calls.filter(call=>call.operation==='socket.send');assert.equal(sent.length,1);assert.equal(typeof sent[0].input.uploadId,'string');assert.equal(sent[0].input.data,undefined);
-  assert.ok(calls.filter(call=>call.operation==='upload'&&call.input.action==='append').length>1);
-  assert.ok(calls.every(call=>Buffer.byteLength(JSON.stringify({...call.input,sessionId}))<256*1024));
-  socket.close();
+  assert.equal(isExposedBusinessHttpRoute('GET', '/api/knowledge-bases/Physics..Notes/files'), true);
+  assert.equal(isExposedBusinessHttpRoute('GET', '/api/knowledge-bases/../etc'), false);
+  assert.equal(isExposedBusinessHttpRoute('GET', '/api/knowledge-bases/%2e%2e/files'), false);
+
+  const traversalRaw = await localRequest(h.forwarder.baseUrl, '/api/knowledge-bases/../etc');
+  assert.equal(traversalRaw.status, 403);
+  const traversalEncoded = await localRequest(h.forwarder.baseUrl, '/api/knowledge-bases/%2e%2e/files');
+  assert.equal(traversalEncoded.status, 403);
+
+  const allowed = await localRequest(h.forwarder.baseUrl, '/api/knowledge-bases/Physics..Notes/files');
+  assert.equal(allowed.status, 200);
+});
+
+test('tunnel forwarder injects private host cookie, strips set-cookie, and rejects CSRF headers and PC-only routes', async (t) => {
+  const h = await startHarness(t);
+
+  const okResp = await localRequest(h.forwarder.baseUrl, '/api/sessions');
+  assert.equal(okResp.status, 200);
+  assert.equal(okResp.headers['set-cookie'], undefined);
+  assert.equal(okResp.body.toString('utf8'), '学习记录 · original');
+  assert.equal(h.requests[0].cookie, `deeptutor_host=${h.token}`);
+  assert.equal(h.requests[0].origin, undefined);
+
+  const statusResp = await localRequest(h.forwarder.baseUrl, '/api/settings/status');
+  assert.equal(statusResp.status, 200);
+  assert.deepEqual(JSON.parse(statusResp.body.toString('utf8')), { backend: { status: 'online' } });
+  assert.equal(h.requests[1].url, '/api/system/status');
+
+  const deniedSystem = await localRequest(h.forwarder.baseUrl, '/api/system/update', { method: 'POST', body: '{}' });
+  assert.equal(deniedSystem.status, 403);
+
+  const deniedSetup = await localRequest(h.forwarder.baseUrl, '/api/settings/providers', { method: 'POST', body: '{}' });
+  assert.equal(deniedSetup.status, 403);
+
+  const deniedOrigin = await localRequest(h.forwarder.baseUrl, '/api/sessions', {
+    headers: { origin: 'https://evil.example' },
+  });
+  assert.equal(deniedOrigin.status, 403);
+
+  const deniedSecFetch = await localRequest(h.forwarder.baseUrl, '/api/sessions', {
+    headers: { 'sec-fetch-mode': 'cors' },
+  });
+  assert.equal(deniedSecFetch.status, 403);
+
+  assert.equal(h.requests.length, 2);
+});
+
+test('tunnel forwarder proxies allowlisted WebSockets with host cookie and rejects unknown WS paths', async (t) => {
+  const h = await startHarness(t);
+  const wsUrl = h.forwarder.baseUrl.replace('http:', 'ws:');
+
+  const ws = new WebSocket(`${wsUrl}/ws/questions/judge`);
+  await new Promise((resolve, reject) => {
+    ws.once('open', resolve);
+    ws.once('error', reject);
+  });
+  const payload = JSON.stringify({ question: '图片批改', payload: 'x'.repeat(200_000) });
+  const reply = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('WS timeout')), 4000);
+    ws.once('message', (data) => { clearTimeout(timer); resolve(JSON.parse(data.toString())); });
+  });
+  ws.send(payload);
+  assert.deepEqual(await reply, { type: 'received', bytes: Buffer.byteLength(payload) });
+  assert.deepEqual(h.socketMessages, [payload]);
+  assert.deepEqual(h.socketCookies, [`deeptutor_host=${h.token}`]);
+  ws.close();
+
+  const forbiddenWs = new WebSocket(`${wsUrl}/api/private`);
+  const code = await new Promise((resolve) => {
+    forbiddenWs.once('unexpected-response', (_req, res) => resolve(res.statusCode));
+    forbiddenWs.once('error', () => resolve(403));
+  });
+  assert.equal(code, 403);
 });

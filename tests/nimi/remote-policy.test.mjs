@@ -44,4 +44,17 @@ test('the current backend projection preserves the closed file and PC-setup boun
   assert.throws(()=>resolveBusinessRoute('learning.read', 'DELETE /api/sessions/{session_id}/purge',
     {session_id:'original-session'}, ''), /not exposed/);
   assert.throws(()=>resolveBusinessRoute('preferences.write', 'PUT /api/settings/workspace', {}, ''), /not exposed/);
+  assert.ok(!businessRoutes.some(route => route.template.startsWith('/api/subagents')));
+  assert.ok(!businessRoutes.some(route => route.template.startsWith('/api/space/cli-apps')));
+  assert.ok(!businessRoutes.some(route => route.template.startsWith('/api/multi-user')));
+  assert.ok(!businessRoutes.some(route => route.template.startsWith('/api/auth/users')));
+  assert.ok(!businessRoutes.some(route => route.template.startsWith('/api/skills')));
+  assert.ok(!businessRoutes.some(route => route.template.startsWith('/api/plugins')));
+  assert.ok(!businessRoutes.some(route => route.template.startsWith('/api/settings/mineru')));
+  assert.ok(!businessRoutes.some(route => route.template.startsWith('/api/settings/document-parsing')));
+  assert.ok(!businessRoutes.some(route => route.template === '/api/settings/test-provider'));
+  assert.ok(!businessRoutes.some(route => route.template === '/api/settings/network'));
+  assert.ok(!businessRoutes.some(route => route.template === '/api/settings/catalog'));
+  assert.ok(!businessRoutes.some(route => route.template === '/api/settings/web-fetch'));
+  assert.ok(!businessRoutes.some(route => route.template === '/api/settings/video-learning/test-invidious'));
 });
