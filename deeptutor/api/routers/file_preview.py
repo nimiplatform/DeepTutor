@@ -113,11 +113,11 @@ def _resolve_authorized_file(path: str, query: dict[str, list[str]]) -> tuple[Pa
                 raise HTTPException(status_code=400, detail="Missing preview file path")
         else:
             relative = path.removeprefix("/files/outputs/")
+        clean_relative = _validate_relative_output_path(relative)
         try:
-            clean_relative = _validate_relative_output_path(relative)
             target = _resolve_output(_request_path_service(), clean_relative)
         except HTTPException:
-            target = _resolve_partner_output(relative)
+            target = _resolve_partner_output(clean_relative)
             if target is None:
                 raise HTTPException(status_code=404, detail="Preview source not found")
         return target, target.name

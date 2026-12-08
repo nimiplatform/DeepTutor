@@ -135,8 +135,14 @@ def test_source_allowlist_and_output_traversal(monkeypatch, tmp_path: Path) -> N
     outside = tmp_path / "etc/passwd"
     outside.parent.mkdir()
     outside.write_bytes(b"secret")
+    partner_calls: list[str] = []
+
+    def fake_partner(relative: str) -> Path | None:
+        partner_calls.append(relative)
+        return None
+
     monkeypatch.setattr(outputs, "_request_path_service", lambda: path_service)
-    monkeypatch.setattr(outputs, "_resolve_partner_output", lambda _relative: None)
+    monkeypatch.setattr(outputs, "_resolve_partner_output", fake_partner)
     monkeypatch.setattr(file_preview, "_cache_dir", lambda: tmp_path / "cache")
 
     resolved = file_preview._source_path(
@@ -149,6 +155,7 @@ def test_source_allowlist_and_output_traversal(monkeypatch, tmp_path: Path) -> N
     with pytest.raises(file_preview.HTTPException) as traversal:
         file_preview._source_path("/files/outputs/%2E%2E/%2E%2E/etc/passwd", _request())
     assert traversal.value.status_code == 404
+    assert partner_calls == []
 
 
 def test_kb_query_path_preview_allowed_only_for_kb_file_route(

@@ -1,13 +1,51 @@
 "use client";
 
-import { Clapperboard, Code2, ExternalLink, Loader2, Timer } from "lucide-react";
+import { getNimiShell } from "@nimiplatform/app-shell";
+import { Clapperboard, Code2, Download, ExternalLink, Loader2, Timer } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { apiUrl } from "@/shared/api/client";
+import { apiFetch, apiUrl } from "@/shared/api/client";
 import {
+  normalizeTunnelFileUrl,
   shouldFetchViaTunnel,
-  useTunnelFileUrl,
 } from "@/lib/use-tunnel-file-url";
 import type { VideoLessonResult } from "@/lib/video-lesson-types";
+
+function resolvePreviewSandboxUrl(): string {
+  const bootstrap = getNimiShell()?.bootstrap as
+    | { readonly previewSandboxUrl?: unknown }
+    | undefined;
+  if (
+    typeof bootstrap?.previewSandboxUrl === "string" &&
+    bootstrap.previewSandboxUrl.trim()
+  ) {
+    return bootstrap.previewSandboxUrl.trim();
+  }
+  if (
+    typeof window !== "undefined" &&
+    window.location.hostname.endsWith(".nimi.xyz")
+  ) {
+    return "https://sandbox.nimi.xyz/frame";
+  }
+  return "/__nimi/sandbox/frame";
+}
+
+function isShellConnected(shell: ReturnType<typeof getNimiShell>): boolean {
+  if (!shell) return true;
+  const status = shell.snapshot?.runtime?.status;
+  if (typeof status === "string") {
+    return status === "connected";
+  }
+  return Boolean(shell.scope);
+}
+
+function lessonDownloadFilename(filename: string | undefined): string {
+  const trimmed = filename?.trim() ?? "";
+  if (!trimmed) return "video-lesson.html";
+  const base = trimmed.split(/[\\/]/).pop()?.trim() ?? "";
+  if (!base) return "video-lesson.html";
+  return base.toLowerCase().endsWith(".html") ? base : `${base}.html`;
+}
 
 export default function VideoLessonViewer({
   result,
@@ -21,8 +59,127 @@ export default function VideoLessonViewer({
       ? url
       : apiUrl(url);
   const needsTunnel = shouldFetchViaTunnel(rawSrc);
-  const tunnelSrc = useTunnelFileUrl(rawSrc);
-  const iframeSrc = needsTunnel ? tunnelSrc : rawSrc;
+  const sandboxUrl = needsTunnel ? resolvePreviewSandboxUrl() : null;
+  const sandboxInstanceKey = sandboxUrl ? `${sandboxUrl}\0${rawSrc}` : "";
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [loaded, setLoaded] = useState<{
+    source: string;
+    html: string;
+    downloadUrl: string;
+  } | null>(null);
+  const [readyKey, setReadyKey] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+
+  const lessonHtml = needsTunnel && loaded?.source === rawSrc ? loaded.html : null;
+  const downloadUrl =
+    needsTunnel && loaded?.source === rawSrc ? loaded.downloadUrl : null;
+  const sandboxReady =
+    needsTunnel && Boolean(sandboxInstanceKey) && readyKey === sandboxInstanceKey;
+
+  useEffect(() => {
+    if (!needsTunnel) return;
+
+    let cancelled = false;
+    let revoked = false;
+    let failed = false;
+    let activeBlobUrl: string | null = null;
+    const controller = new AbortController();
+
+    const revokeDownloadUrl = () => {
+      if (activeBlobUrl) {
+        URL.revokeObjectURL(activeBlobUrl);
+        activeBlobUrl = null;
+      }
+    };
+
+    const onRevoked = () => {
+      revoked = true;
+      cancelled = true;
+      failed = false;
+      controller.abort();
+      revokeDownloadUrl();
+      setLoaded(null);
+      setReadyKey(null);
+    };
+
+    const onReconnect = () => {
+      if (cancelled || revoked || !failed) return;
+      if (!isShellConnected(getNimiShell())) return;
+      failed = false;
+      setRetryNonce((value) => value + 1);
+    };
+
+    const shell = getNimiShell();
+    window.addEventListener("nimi:revoked", onRevoked);
+    window.addEventListener("nimi:state-change", onReconnect);
+    window.addEventListener("nimi:scope-change", onReconnect);
+    shell?.addEventListener("nimi:revoked", onRevoked);
+    shell?.addEventListener("nimi:state-change", onReconnect);
+    shell?.addEventListener("nimi:scope-change", onReconnect);
+
+    const fetchUrl = normalizeTunnelFileUrl(rawSrc);
+    void apiFetch(fetchUrl, { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`Tunnel video lesson request failed (${response.status})`);
+        }
+        return response.text();
+      })
+      .then((html) => {
+        if (cancelled || revoked || controller.signal.aborted) return;
+        activeBlobUrl = URL.createObjectURL(
+          new Blob([html], { type: "text/html;charset=utf-8" }),
+        );
+        setLoaded({ source: rawSrc, html, downloadUrl: activeBlobUrl });
+      })
+      .catch(() => {
+        if (!cancelled && !revoked && !controller.signal.aborted) {
+          failed = true;
+          setLoaded(null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.removeEventListener("nimi:revoked", onRevoked);
+      window.removeEventListener("nimi:state-change", onReconnect);
+      window.removeEventListener("nimi:scope-change", onReconnect);
+      shell?.removeEventListener("nimi:revoked", onRevoked);
+      shell?.removeEventListener("nimi:state-change", onReconnect);
+      shell?.removeEventListener("nimi:scope-change", onReconnect);
+      revokeDownloadUrl();
+    };
+  }, [needsTunnel, rawSrc, retryNonce]);
+
+  useEffect(() => {
+    if (!needsTunnel || !sandboxInstanceKey) return;
+    const onMessage = (event: MessageEvent) => {
+      const targetWindow = iframeRef.current?.contentWindow;
+      if (!targetWindow || event.source !== targetWindow) return;
+      if (
+        event.data &&
+        typeof event.data === "object" &&
+        (event.data as { type?: unknown }).type === "nimi:sandbox-ready"
+      ) {
+        setReadyKey(sandboxInstanceKey);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+    };
+  }, [needsTunnel, sandboxInstanceKey]);
+
+  useEffect(() => {
+    if (!needsTunnel || !sandboxReady || lessonHtml === null) return;
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: "nimi:sandbox-render", html: lessonHtml },
+      "*",
+    );
+  }, [needsTunnel, sandboxReady, lessonHtml]);
+
+  const downloadFilename = lessonDownloadFilename(result.page.filename);
 
   return (
     <div className="mb-3 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--card)]/70 p-3">
@@ -31,9 +188,9 @@ export default function VideoLessonViewer({
           <Clapperboard size={14} className="shrink-0" />
           <span className="truncate">{result.title || t("Video Lesson")}</span>
         </div>
-        {iframeSrc ? (
+        {!needsTunnel && rawSrc ? (
           <a
-            href={iframeSrc}
+            href={rawSrc}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
@@ -41,13 +198,34 @@ export default function VideoLessonViewer({
             <ExternalLink size={12} />
             {t("Open in new tab")}
           </a>
+        ) : needsTunnel && downloadUrl ? (
+          <a
+            href={downloadUrl}
+            download={downloadFilename}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            <Download size={12} />
+            {t("Download")}
+          </a>
         ) : null}
       </div>
 
       {/* The page runs model-written code: scripts yes, same-origin access no. */}
-      {iframeSrc ? (
+      {!needsTunnel ? (
         <iframe
-          src={iframeSrc}
+          src={rawSrc}
+          title={result.title || t("Video Lesson")}
+          sandbox="allow-scripts"
+          allow="fullscreen"
+          allowFullScreen
+          loading="lazy"
+          className="aspect-video w-full rounded-xl border border-[var(--border)] bg-[#fdfcf9]"
+        />
+      ) : lessonHtml !== null && sandboxUrl ? (
+        <iframe
+          ref={iframeRef}
+          key={sandboxInstanceKey}
+          src={sandboxUrl}
           title={result.title || t("Video Lesson")}
           sandbox="allow-scripts"
           allow="fullscreen"

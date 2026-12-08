@@ -3,7 +3,18 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const {
+  parseAppManifestV2,
+  projectShellBootstrapFromManifest,
+} = require("@nimiplatform/app-tools/vite");
 const NIMI_PACKAGED_BUILD = process.env.DEEPTUTOR_NIMI_PACKAGE === "1";
+
+const NIMI_SHELL_BOOTSTRAP = projectShellBootstrapFromManifest(
+  parseAppManifestV2(
+    fs.readFileSync(path.resolve(__dirname, "..", "nimi.app.yaml"), "utf8"),
+  ),
+  { carrier: "native" },
+);
 
 function readJsonFile(filePath) {
   try {
@@ -112,6 +123,7 @@ const nextConfig = {
     NEXT_PUBLIC_NIMI_CARRIER: process.env.NIMI_DEEPTUTOR_CARRIER || "desktop",
     NEXT_PUBLIC_NIMI_WEB_CONFIG: process.env.DEEPTUTOR_NIMI_WEB_CONFIG || "",
     NEXT_PUBLIC_NIMI_MOBILE_CONFIG: process.env.DEEPTUTOR_NIMI_MOBILE_CONFIG || "",
+    NEXT_PUBLIC_NIMI_SHELL_BOOTSTRAP: JSON.stringify(NIMI_SHELL_BOOTSTRAP),
     NEXT_PUBLIC_API_BASE,
     NEXT_PUBLIC_AUTH_ENABLED,
   },
@@ -195,7 +207,12 @@ const nextConfig = {
   },
 
   // Webpack configuration (used for production builds - next build)
-  webpack: (config) => {
+  webpack: (config, { webpack }) => {
+    config.plugins.push(
+      new webpack.DefinePlugin({
+        __NIMI_APP_SHELL_BOOTSTRAP__: JSON.stringify(NIMI_SHELL_BOOTSTRAP),
+      }),
+    );
     config.module.rules.push({
       test: /locales[/\\]en[/\\]app\.json$/,
       type: "javascript/auto",

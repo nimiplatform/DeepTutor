@@ -1,60 +1,25 @@
 'use client';
 
 import { useEffect } from 'react';
+import type { NimiShellBootstrap } from '@nimiplatform/app-shell';
 
-const DESKTOP_BOOTSTRAP = {
-  appId: 'org.nimiplatform.deeptutor',
-  slug: 'deeptutor',
-  displayName: 'DeepTutor',
-  description: 'Ask questions, study readings with citations and keep the explanations worth revisiting in your PC learning workspace.',
-  surfaceTone: 'auto',
-  accessMode: 'auth-required',
-  carrier: 'native',
-  aiSlots: [
-    {
-      slotId: 'main',
-      capabilityContract: 'text.generate',
-      label: 'Learning & Writing',
-      description: 'Primary model for tutoring, problem solving, and Co-Writer.',
-      required: true,
-    },
-    {
-      slotId: 'embed',
-      capabilityContract: 'text.embed',
-      label: 'Document Embeddings',
-      description: 'Embedding model for indexing and searching knowledge bases and study documents.',
-      required: false,
-    },
-    {
-      slotId: 'speech',
-      capabilityContract: 'audio.synthesize',
-      label: 'Read-Aloud Speech',
-      description: 'Optional speech model and voice for reading explanations and lessons aloud.',
-      required: false,
-    },
-    {
-      slotId: 'transcribe',
-      capabilityContract: 'audio.transcribe',
-      label: 'Speech Transcription',
-      description: 'Optional speech-to-text model for voice recording and audio study materials.',
-      required: false,
-    },
-    {
-      slotId: 'image',
-      capabilityContract: 'image.generate',
-      label: 'Image Generation',
-      description: 'Optional model for generating diagrams and visual study illustrations.',
-      required: false,
-    },
-    {
-      slotId: 'video',
-      capabilityContract: 'video.generate',
-      label: 'Video Generation',
-      description: 'Optional model for generating study explanation videos.',
-      required: false,
-    },
-  ],
-} as const;
+function resolveProjectedDesktopBootstrap(): NimiShellBootstrap {
+  const fromDefine =
+    typeof __NIMI_APP_SHELL_BOOTSTRAP__ !== 'undefined'
+      ? __NIMI_APP_SHELL_BOOTSTRAP__
+      : undefined;
+  if (fromDefine) {
+    return { ...fromDefine, carrier: fromDefine.carrier ?? 'native' };
+  }
+  const rawEnv = process.env.NEXT_PUBLIC_NIMI_SHELL_BOOTSTRAP;
+  if (rawEnv) {
+    const parsed = JSON.parse(rawEnv) as NimiShellBootstrap;
+    return { ...parsed, carrier: parsed.carrier ?? 'native' };
+  }
+  throw new Error(
+    'Missing build-time __NIMI_APP_SHELL_BOOTSTRAP__ projected from nimi.app.yaml.',
+  );
+}
 
 export default function DesktopShellMount() {
   useEffect(() => {
@@ -63,7 +28,7 @@ export default function DesktopShellMount() {
       const script = document.createElement('script');
       script.type = 'application/json';
       script.id = 'nimi-shell-bootstrap';
-      script.textContent = JSON.stringify(DESKTOP_BOOTSTRAP);
+      script.textContent = JSON.stringify(resolveProjectedDesktopBootstrap());
       document.head.appendChild(script);
     }
     let cancelled = false;

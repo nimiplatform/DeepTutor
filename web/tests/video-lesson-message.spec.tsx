@@ -12,6 +12,18 @@ import {
 
 initI18n("en");
 const transport = vi.hoisted(() => ({ emit: undefined as undefined | ((e: StreamEvent) => void) }));
+const shellState = vi.hoisted(() => ({
+  current: null as null | {
+    bootstrap?: { previewSandboxUrl?: string };
+    snapshot?: { runtime?: { status?: string } };
+    scope?: { viewKey: string } | null;
+    addEventListener: (name: string, fn: EventListener) => void;
+    removeEventListener: (name: string, fn: EventListener) => void;
+  },
+}));
+vi.mock("@nimiplatform/app-shell", () => ({
+  getNimiShell: () => shellState.current,
+}));
 vi.mock("@/features/chat/transport/UnifiedTurnClient", () => ({
   UnifiedTurnClient: class {
     connected = true;
@@ -93,31 +105,114 @@ describe("video lesson result delivery", () => {
     expect(screen.queryByTitle("Calculus")).toBeNull();
   });
 
-  it("loads nested lesson HTML through tunnel apiFetch into a sandboxed iframe on Hosted Web", async () => {
+  it("loads nested lesson HTML through tunnel apiFetch into the Hosted Web isolated preview sandbox via postMessage", async () => {
     const prevCarrier = process.env.NEXT_PUBLIC_NIMI_CARRIER;
     const prevCreate = URL.createObjectURL;
     const prevRevoke = URL.revokeObjectURL;
     process.env.NEXT_PUBLIC_NIMI_CARRIER = "web";
+    shellState.current = {
+      bootstrap: { previewSandboxUrl: "https://sandbox.nimi.xyz/frame" },
+      snapshot: { runtime: { status: "connected" } },
+      scope: { viewKey: "view-1" },
+      addEventListener() {},
+      removeEventListener() {},
+    };
     resetBrowserWorkspaceStorage();
     bindBrowserWorkspaceStorage("b".repeat(64));
-    URL.createObjectURL = vi.fn(() => "blob:deeptutor/video-lesson-1");
+    URL.createObjectURL = vi.fn(() => "blob:deeptutor/download-lesson-1");
     URL.revokeObjectURL = vi.fn();
+    const htmlPayload = "<!doctype html><body>Lesson</body>";
     const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
-      new Response(new Blob(["<!doctype html><body>Lesson</body>"], { type: "text/html" }), {
+      new Response(htmlPayload, {
         status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
       }),
     );
     try {
       const view = render(
         <AssistantMessage msg={{ capability: "video_lesson", content: summary, events: [result, done] }} isStreaming={false} />,
       );
-      const iframe = await screen.findByTitle("Calculus");
-      expect(iframe).toHaveAttribute("src", "blob:deeptutor/video-lesson-1");
+      const iframe = (await screen.findByTitle("Calculus")) as HTMLIFrameElement;
+      expect(iframe).toHaveAttribute("src", "https://sandbox.nimi.xyz/frame");
+      expect(iframe.getAttribute("src")).not.toMatch(/^blob:/);
       expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
       expect(fetchSpy).toHaveBeenCalledWith(
         expect.stringMatching(/^\/files\/outputs\/file\?.*path=workspace%2Fchat%2Fvideo_lesson%2Fturn-1%2Fartifacts%2Flesson\.html/),
         expect.objectContaining({ credentials: "include", signal: expect.any(AbortSignal) }),
       );
+
+      // Download anchor uses the revocable blob URL with a .html filename rather than navigating to a CSP-blocked blob tab.
+      const downloadLink = view.container.querySelector("a[download]");
+      expect(downloadLink).not.toBeNull();
+      expect(downloadLink).toHaveAttribute("href", "blob:deeptutor/download-lesson-1");
+      expect(downloadLink).toHaveAttribute("download", "lesson.html");
+      expect(downloadLink).not.toHaveAttribute("target", "_blank");
+
+      const postMessageSpy = vi.fn();
+      const fakeFrameWindow = { postMessage: postMessageSpy } as unknown as Window;
+      Object.defineProperty(iframe, "contentWindow", {
+        configurable: true,
+        value: fakeFrameWindow,
+      });
+
+      // Messages from an unrelated window must be ignored.
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: window,
+            data: { type: "nimi:sandbox-ready" },
+          }),
+        );
+      });
+      expect(postMessageSpy).not.toHaveBeenCalled();
+
+      // Authentic sandbox-ready message from the iframe triggers nimi:sandbox-render with the fetched HTML.
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: fakeFrameWindow,
+            data: { type: "nimi:sandbox-ready" },
+          }),
+        );
+      });
+      expect(postMessageSpy).toHaveBeenCalledTimes(1);
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        { type: "nimi:sandbox-render", html: htmlPayload },
+        "*",
+      );
+
+      view.unmount();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:deeptutor/download-lesson-1");
+    } finally {
+      shellState.current = null;
+      fetchSpy.mockRestore();
+      resetBrowserWorkspaceStorage();
+      URL.createObjectURL = prevCreate;
+      URL.revokeObjectURL = prevRevoke;
+      if (prevCarrier === undefined) delete process.env.NEXT_PUBLIC_NIMI_CARRIER;
+      else process.env.NEXT_PUBLIC_NIMI_CARRIER = prevCarrier;
+    }
+  });
+
+  it("falls back to /__nimi/sandbox/frame in local web dev when previewSandboxUrl is absent", async () => {
+    const prevCarrier = process.env.NEXT_PUBLIC_NIMI_CARRIER;
+    const prevCreate = URL.createObjectURL;
+    const prevRevoke = URL.revokeObjectURL;
+    process.env.NEXT_PUBLIC_NIMI_CARRIER = "web";
+    shellState.current = null;
+    resetBrowserWorkspaceStorage();
+    bindBrowserWorkspaceStorage("c".repeat(64));
+    URL.createObjectURL = vi.fn(() => "blob:deeptutor/download-lesson-2");
+    URL.revokeObjectURL = vi.fn();
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
+      new Response("<!doctype html><body>Local Dev Lesson</body>", { status: 200 }),
+    );
+    try {
+      const view = render(
+        <AssistantMessage msg={{ capability: "video_lesson", content: summary, events: [result, done] }} isStreaming={false} />,
+      );
+      const iframe = await screen.findByTitle("Calculus");
+      expect(iframe).toHaveAttribute("src", "/__nimi/sandbox/frame");
       view.unmount();
     } finally {
       fetchSpy.mockRestore();
