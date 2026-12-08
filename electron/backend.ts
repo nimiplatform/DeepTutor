@@ -6,30 +6,20 @@ import { Duplex } from 'node:stream';
 import { app, session } from 'electron';
 import { BACKEND_PORT, BACKEND_ORIGIN, childEnvironment } from '../scripts/nimi-runtime-config.mjs';
 import { stopOwnedChild } from './owned-child.js';
-import WebSocket from 'ws';
 
 export class DeepTutorBackend {
   private child: ChildProcess | undefined;
   private stopping: Promise<void> | undefined;
-  private readonly token = randomBytes(32).toString('hex');
+  readonly token = randomBytes(32).toString('hex');
+  readonly origin = BACKEND_ORIGIN;
   pipe: Duplex | undefined;
   ready = false;
 
-  /** Internal App-owned broker only. The provider validates its closed business route before calling this. */
-  request(pathAndQuery: string, init: RequestInit, businessCookie?: string): Promise<Response> {
-    const headers = new Headers(init.headers);
-    headers.set('cookie', `deeptutor_host=${this.token}${businessCookie ? `; dt_token=${businessCookie}` : ''}`);
-    return fetch(`${BACKEND_ORIGIN}${pathAndQuery}`, { ...init, headers, redirect: 'manual' });
-  }
-
-  socket(pathAndQuery: string, businessCookie?: string): WebSocket {
-    return new WebSocket(`${BACKEND_ORIGIN.replace('http:', 'ws:')}${pathAndQuery}`, {
-      headers: { cookie: `deeptutor_host=${this.token}${businessCookie ? `; dt_token=${businessCookie}` : ''}` },
-      maxPayload: 2 * 1024 * 1024,
-    });
-  }
-
-  async start(appRoot: string, rendererOrigin: string, ai?: { generation: number; attach(pipe: Duplex): void }): Promise<void> {
+  async start(
+    appRoot: string,
+    rendererOrigin: string,
+    ai?: { generation: number; attach(pipe: Duplex): void },
+  ): Promise<void> {
     const dataRoot = path.join(app.getPath('userData'), 'workspace');
     await mkdir(dataRoot, { recursive: true, mode: 0o700 });
     const executable = app.isPackaged
@@ -41,8 +31,13 @@ export class DeepTutorBackend {
       detached: true,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...childEnvironment(), DEEPTUTOR_HOME: dataRoot,
-        BACKEND_PORT: String(BACKEND_PORT), FRONTEND_PORT: new URL(rendererOrigin).port },
+      env: {
+        ...childEnvironment(),
+        DEEPTUTOR_HOME: dataRoot,
+        DEEPTUTOR_NIMI_SINGLE_OWNER: '1',
+        BACKEND_PORT: String(BACKEND_PORT),
+        FRONTEND_PORT: new URL(rendererOrigin).port,
+      },
     });
     this.child.stderr?.pipe(process.stderr);
     this.pipe = Duplex.from({ readable: this.child.stdout!, writable: this.child.stdin! });

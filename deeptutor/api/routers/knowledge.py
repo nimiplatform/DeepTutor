@@ -3120,6 +3120,8 @@ def _resolve_kb_raw_dir(kb_name: str, *, allow_unsupported: bool = False) -> Pat
 
 def _resolve_raw_file_or_404(raw_dir: Path, filename: str) -> Path:
     """Resolve a raw KB file within ``raw_dir`` while preventing traversal outside it."""
+    if "\x00" in filename or "\\" in filename or os.path.isabs(filename):
+        raise HTTPException(status_code=403, detail="Access denied")
     if not raw_dir.exists():
         raise HTTPException(status_code=404, detail="File not found")
 
@@ -3247,6 +3249,12 @@ async def move_kb_file(kb_name: str, payload: MoveFilePayload):
     return {"status": "ok", "path": dest.relative_to(raw_dir.resolve()).as_posix()}
 
 
+@router.get("/knowledge-bases/{kb_name}/file-preview-text")
+async def serve_kb_raw_file_text_preview_by_query(kb_name: str, path: str = Query(...)):
+    """Serve extracted plain text for a raw KB document preview via query path."""
+    return await serve_kb_raw_file_text_preview(kb_name, path)
+
+
 @router.get("/knowledge-bases/{kb_name}/file-preview-text/{filename:path}")
 async def serve_kb_raw_file_text_preview(kb_name: str, filename: str):
     """Serve extracted plain text for a raw KB document preview."""
@@ -3267,6 +3275,12 @@ async def serve_kb_raw_file_text_preview(kb_name: str, filename: str):
         raise HTTPException(status_code=404, detail="File not found") from exc
 
     return PlainTextResponse(text, media_type="text/plain; charset=utf-8")
+
+
+@router.get("/knowledge-bases/{kb_name}/file")
+async def serve_kb_raw_file_by_query(kb_name: str, path: str = Query(...)):
+    """Serve a single raw document via query path (supports subdirectories over single-segment tunnels)."""
+    return await serve_kb_raw_file(kb_name, path)
 
 
 @router.get("/knowledge-bases/{kb_name}/files/{filename:path}")
@@ -3359,6 +3373,12 @@ async def kb_source_page(
             "X-Source-Document-ID": record["source_document_id"],
         },
     )
+
+
+@router.delete("/knowledge-bases/{kb_name}/file")
+async def delete_kb_file_by_query(kb_name: str, path: str = Query(...)):
+    """Remove a single raw document from a knowledge base via query path."""
+    return await delete_kb_file(kb_name, path)
 
 
 @router.delete("/knowledge-bases/{kb_name}/files/{filename:path}")

@@ -100,7 +100,7 @@ export class DeepTutorBusinessAI {
               ? { ...item, output: { ...item.output, carrier: { ...item.output.carrier,
                 payload: continuityBytes(item.output.carrier.payload) } } } : item) } : {}),
         }));
-        const model = createNimiLocalAppTextModel(services.ai, { executionMode: 'sync' });
+        const model = createNimiLocalAppTextModel(services.ai, { executionMode: 'sync', slotId: 'main' });
         const stream = await model.streamText!({ ...input, messages, signal: controller.signal });
         async function* observe() {
           for await (const event of stream) {
@@ -124,7 +124,7 @@ export class DeepTutorBusinessAI {
         if (!input || Object.keys(input).some((key) => !['inputs', 'purpose'].includes(key)) || !Array.isArray(input.inputs)
           || !['retrieval-document', 'retrieval-query'].includes(input.purpose ?? '')
           || input.inputs.some((item) => typeof item !== 'string')) throw new Error('Invalid embedding business input.');
-        const result = await services.ai.scenario.execute({ type: 'text-embed', inputs: input.inputs, purpose: input.purpose }, { signal: controller.signal });
+        const result = await services.ai.scenario.execute({ type: 'text-embed', inputs: input.inputs, purpose: input.purpose }, { signal: controller.signal, selection: { slotId: 'embed' } });
         guard();
         if (result.output.type !== 'text-embed') throw new Error('Unexpected embedding output.');
         emit('result', result.output);

@@ -7,26 +7,118 @@ const domains: Record<string, string> = {
   sessions: 'learning', dashboard: 'learning', capabilities: 'learning', books: 'learning', courses: 'learning',
   calendar: 'learning', creations: 'learning', 'learning-journal': 'learning', 'task-board': 'learning',
   'mastery-paths': 'learning', 'question-notebook': 'learning', reading: 'learning', 'video-learning': 'learning',
-  visualizers: 'learning', space: 'learning', voice: 'learning',
-  'knowledge-bases': 'knowledge', documents: 'documents', notebooks: 'documents', imports: 'documents',
-  'file-preview': 'documents', marginnote4: 'documents',
-  memory: 'memory', personas: 'preferences', settings: 'preferences', 'agent-config': 'preferences',
-  tools: 'preferences', skills: 'preferences', subagents: 'preferences', modules: 'preferences', plugins: 'preferences',
-  partners: 'partners', 'partner-groups': 'partners', auth: 'accounts', 'multi-user': 'accounts',
+  visualizers: 'learning', voice: 'learning',
+  'knowledge-bases': 'knowledge', documents: 'documents', notebooks: 'documents', 'file-preview': 'documents',
+  memory: 'memory', settings: 'preferences', tools: 'preferences', auth: 'accounts',
 };
 
-/** The existing backend contract owns the routes. Native machine/service setup stays on the PC. */
+const FORBIDDEN_ROUTE_SEGMENTS = new Set([
+  'admin', 'system', 'mcp', 'mcp-servers', 'internal', '_internal', 'debug', 'upload-link',
+]);
+
+const ALLOWED_SETTINGS_ROUTES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['/api/settings', new Set(['get'])],
+  ['/api/settings/status', new Set(['get'])],
+  ['/api/settings/readiness', new Set(['get'])],
+  ['/api/settings/display', new Set(['get'])],
+  ['/api/settings/ui', new Set(['get', 'put'])],
+  ['/api/settings/theme', new Set(['put'])],
+  ['/api/settings/language', new Set(['put'])],
+  ['/api/settings/nimi-speech-voice', new Set(['put'])],
+]);
+
+const ALLOWED_AUTH_ROUTES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['/api/auth/status', new Set(['get'])],
+  ['/api/auth/login', new Set(['post'])],
+  ['/api/auth/logout', new Set(['post'])],
+  ['/api/auth/profile', new Set(['get', 'put'])],
+  ['/api/auth/profile/learner-profile', new Set(['get', 'put'])],
+  ['/api/auth/avatar/{user_id}', new Set(['get'])],
+]);
+
+const ALLOWED_VISUALIZER_ROUTES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['/api/visualizers/list', new Set(['get'])],
+  ['/api/visualizers/{visualizer_id}/assets/{asset_path}', new Set(['get'])],
+]);
+
+const ALLOWED_WEBSOCKET_PATH = /^\/ws(?:\/(?:books|questions\/judge|mastery-paths)|\/knowledge-bases\/[^/]+\/progress)?$/;
+
+const DENIED_KB_STATIC_FIRST_SEGMENT_RE =
+  /^\/api\/knowledge-bases\/(?:configs|connect-folder|connect-ima|connect-kiwix|connect-lightrag-server|connect-marginnote4|connect-obsidian|connect-weknora|kiwix-articles|kiwix-catalog|list-ima|probe-folder|probe-ima|probe-kiwix|probe-lightrag-server|probe-weknora|rag-pipelines|rag-providers)(?:\/|$)/iu;
+
+function matchesDeniedConcretePath(candidate: string): boolean {
+  if (candidate.split('/').slice(1).some((segment) => FORBIDDEN_ROUTE_SEGMENTS.has(segment.toLowerCase()))) {
+    return true;
+  }
+  if (/^\/api\/sessions\/[^/]+\/purge$/iu.test(candidate)) return true;
+  if (DENIED_KB_STATIC_FIRST_SEGMENT_RE.test(candidate)) return true;
+  if (/^\/api\/knowledge-bases\/[^/]+\/(?:config|link-folder|linked-folders|sync-folder|github-source|github-sources|sync-github|web-source|web-sources|web-source-sync|sync-web)(?:\/|$)/iu.test(candidate)) return true;
+  if (/^\/api\/reading\/library\/import-(?:urls|zim-article)(?:\/|$)/iu.test(candidate)) return true;
+  if (/^\/api\/video-learning\/(?:invidious(?:\/|$)|materials\/resolve$)/iu.test(candidate)) return true;
+  return false;
+}
+
+function hasTraversalSegment(candidate: string): boolean {
+  return candidate.split('/').slice(1).some((segment) => segment === '.' || segment === '..');
+}
+
+/** Runtime concrete-path deny patterns (must run before parameterized OpenAPI regex matching so `:kb_name` cannot shadow static SSRF/admin subpaths). */
+export function isDeniedBusinessRoutePath(pathname: string): boolean {
+  if (!pathname || !pathname.startsWith('/')) return true;
+  const lowerRaw = pathname.toLowerCase();
+  if (
+    pathname.includes('//')
+    || pathname.includes('\\')
+    || pathname.includes('#')
+    || lowerRaw.includes('%2f')
+    || lowerRaw.includes('%5c')
+    || /[\u0000-\u001f\u007f]/u.test(pathname)
+    || hasTraversalSegment(pathname)
+  ) {
+    return true;
+  }
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return true;
+  }
+  if (
+    !decoded.startsWith('/')
+    || decoded.includes('//')
+    || decoded.includes('\\')
+    || decoded.includes('#')
+    || /[\u0000-\u001f\u007f]/u.test(decoded)
+    || hasTraversalSegment(decoded)
+  ) {
+    return true;
+  }
+  return matchesDeniedConcretePath(pathname) || matchesDeniedConcretePath(decoded);
+}
+
+/** The existing backend contract owns the routes. Native machine/service setup, RCE, SSRF, and admin routes stay on the PC. */
 function exposed(method: string, route: string): boolean {
+  if (isDeniedBusinessRoutePath(route)) {
+    return false;
+  }
   if (route.startsWith('/files/')) return method === 'get';
   const domain = route.split('/')[2];
-  if (!domain || !domains[domain]) return route === '/api/system/status' && method === 'get';
-  if (/^\/api\/auth\/(?:device|devices|device-login|openai-codex)(?:\/|$)/.test(route)) return false;
-  if (route.includes('/credentials/reset')) return false;
-  if (/^\/api\/(?:modules|plugins)(?:\/|$)/.test(route)) return method === 'get';
-  if (/^\/api\/settings\/(?:providers|draft|apply|workspace)(?:\/|$)/.test(route)) return method === 'get';
-  if (/^\/api\/knowledge-bases\/(?:connect-|probe-|list-ima|configs)/.test(route)) return method === 'get';
-  if (/^\/api\/knowledge-bases\/.*\/(?:link-folder|linked-folders|github-source|web-source)(?:\/|$)/.test(route)) return method === 'get';
-  if (/\/channel-onboarding(?:\/|$)|\/channels\/(?:reload|weixin)|\/links(?:\/|$)/.test(route)) return method === 'get';
+  if (!domain || !domains[domain]) return false;
+  if (domain === 'auth') {
+    return ALLOWED_AUTH_ROUTES.get(route)?.has(method) ?? false;
+  }
+  if (domain === 'settings') {
+    return ALLOWED_SETTINGS_ROUTES.get(route)?.has(method) ?? false;
+  }
+  if (domain === 'visualizers') {
+    return ALLOWED_VISUALIZER_ROUTES.get(route)?.has(method) ?? false;
+  }
+  if (domain === 'capabilities') {
+    return route === '/api/capabilities/registered' && method === 'get';
+  }
+  if (domain === 'memory') {
+    return route === '/api/memory/overview' && method === 'get';
+  }
   return true;
 }
 
@@ -39,6 +131,35 @@ export const businessRoutes: readonly BusinessRoute[] = Object.entries(schema.pa
   }),
 );
 const byId = new Map(businessRoutes.map(route => [route.id, route]));
+
+type CompiledBusinessRoute = Readonly<{ method: BusinessMethod; pattern: RegExp }>;
+const compiledBusinessRoutes: readonly CompiledBusinessRoute[] = businessRoutes.map((route) => ({
+  method: route.method,
+  pattern: new RegExp(
+    '^'
+      + route.template
+        .split(/(\{[^}]+\})/g)
+        .map((part) => (part.startsWith('{') ? '[^/]+' : part.replace(/[.*+?^$()|[\]\\]/g, '\\$&')))
+        .join('')
+      + '$',
+  ),
+}));
+
+/** Fine-grained defense-in-depth route guard used by the local pc-app-tunnel forwarder. */
+export function isExposedBusinessHttpRoute(method: string, pathname: string): boolean {
+  const upperMethod = method.toUpperCase();
+  if (upperMethod === 'GET' && pathname === '/api/settings/status') return true;
+  if (isDeniedBusinessRoutePath(pathname)) {
+    return false;
+  }
+  return compiledBusinessRoutes.some(
+    (entry) => entry.method === upperMethod && entry.pattern.test(pathname),
+  );
+}
+
+export function isExposedBusinessWebSocketPath(pathname: string): boolean {
+  return ALLOWED_WEBSOCKET_PATH.test(pathname);
+}
 
 export function resolveBusinessRoute(operation: string, routeId: string, parameters: Record<string, string>, query: string): { route: BusinessRoute; path: string } {
   const route = byId.get(routeId);
@@ -53,28 +174,3 @@ export function resolveBusinessRoute(operation: string, routeId: string, paramet
   if (query.length > 16384 || query.includes('#') || query.startsWith('?')) throw new Error('Invalid request query.');
   return { route, path: pathname + (query ? `?${query}` : '') };
 }
-
-const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: 'object', additionalProperties: false, properties, required });
-const id = { type: 'string', minLength: 1, maxLength: 80, pattern: '^[A-Za-z0-9-]+$' };
-const result = JSON.stringify({ type: 'object', additionalProperties: true });
-const labels: Record<string, string> = {
-  learning: 'Learning sessions and materials', knowledge: 'Knowledge libraries', documents: 'Documents and notebooks',
-  memory: 'Learning memory', preferences: 'Learning preferences', partners: 'DeepTutor partners', accounts: 'DeepTutor business accounts',
-};
-export const routeDescriptors = [...new Set(businessRoutes.map(route => route.operation))].sort().map(operation => ({
-  name: operation, displayName: `${operation.endsWith('.read') ? 'Read' : 'Manage'} ${labels[operation.split('.')[0]!]}`,
-  description: operation.startsWith('accounts.')
-    ? 'Use DeepTutor’s own account rules in this workspace. This does not log into or manage Nimi accounts; PC Host credentials never leave the PC.'
-    : `Use the declared ${operation.split('.')[0]} routes in the existing PC DeepTutor workspace. Tasks and saved data remain owned by DeepTutor. Machine setup and credential onboarding stay on the PC.`,
-  effect: operation.endsWith('.read') ? 'read' : 'write', supportsCancel: false, retryPolicy: 'none',
-  inputSchemaJson: JSON.stringify(object({ sessionId: id, requestId: id,
-    route: { type: 'string', enum: businessRoutes.filter(route => route.operation === operation).map(route => route.id) },
-    parameters: { type: 'object', additionalProperties: { type: 'string', maxLength: 4096 } },
-    query: { type: 'string', maxLength: 16384 },
-    headers: { type: 'object', additionalProperties: { type: 'string', maxLength: 2048 }, maxProperties: 12 },
-    bodyId: id,
-  }, ['sessionId', 'requestId', 'route', 'parameters', 'query', 'headers'])), outputSchemaJson: result,
-}));
-
-export const remoteHeaders = new Set(['accept', 'content-type', 'range', 'if-none-match', 'if-modified-since']);
-export const responseHeaders = new Set(['content-type', 'content-length', 'content-range', 'accept-ranges', 'content-disposition', 'etag', 'last-modified', 'x-correlation-id', 'x-request-id']);

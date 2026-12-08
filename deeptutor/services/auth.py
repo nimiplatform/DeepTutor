@@ -26,6 +26,7 @@ Multi-user setup (recommended):
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import logging
+import os
 from typing import Any
 
 from deeptutor.multi_user.models import AccountPreset, Role
@@ -40,7 +41,8 @@ logger = logging.getLogger(__name__)
 _AUTH_SETTINGS = load_auth_settings()
 _INTEGRATIONS_SETTINGS = load_integrations_settings()
 
-AUTH_ENABLED: bool = bool(_AUTH_SETTINGS["enabled"])
+_NIMI_SINGLE_OWNER: bool = os.environ.get("DEEPTUTOR_NIMI_SINGLE_OWNER", "").strip().lower() in ("1", "true", "yes")
+AUTH_ENABLED: bool = False if _NIMI_SINGLE_OWNER else bool(_AUTH_SETTINGS["enabled"])
 AUTH_USERNAME: str = str(_AUTH_SETTINGS["username"])
 AUTH_PASSWORD_HASH: str = str(_AUTH_SETTINGS["password_hash"])
 AUTH_SECRET: str = ""

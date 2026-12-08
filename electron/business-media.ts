@@ -4,7 +4,15 @@ import type { NimiLocalAppScenarioJobSpec } from '@nimiplatform/sdk';
 
 const CHUNK_BYTES = 512 * 1024;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
-const CAPABILITIES = ['text.generate', 'text.embed', 'audio.synthesize', 'audio.transcribe', 'image.generate', 'video.generate'];
+const DECLARED_SLOT_CONTRACTS = Object.freeze([
+  { slotId: 'main', capabilityContract: 'text.generate' },
+  { slotId: 'embed', capabilityContract: 'text.embed' },
+  { slotId: 'speech', capabilityContract: 'audio.synthesize' },
+  { slotId: 'transcribe', capabilityContract: 'audio.transcribe' },
+  { slotId: 'image', capabilityContract: 'image.generate' },
+  { slotId: 'video', capabilityContract: 'video.generate' },
+] as const);
+const CAPABILITIES = DECLARED_SLOT_CONTRACTS.map((entry) => entry.capabilityContract);
 const terminal = (status: string) => ['completed', 'failed', 'canceled', 'timeout'].includes(status);
 function object(value: unknown, keys: string[]): Record<string, any> {
   if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -16,6 +24,14 @@ function text(value: unknown, optional = false): string {
   if (typeof value !== 'string' || (!optional && !value.trim())) throw new Error('Invalid media text input.');
   return value;
 }
+function normalizeAudioUploadMime(raw: string): 'audio/wav' | 'audio/mpeg' | 'audio/flac' {
+  const normalized = raw.trim().toLowerCase().split(';', 1)[0] ?? '';
+  if (normalized === 'audio/wav' || normalized === 'audio/x-wav' || normalized === 'audio/wave') return 'audio/wav';
+  if (normalized === 'audio/mpeg' || normalized === 'audio/mp3') return 'audio/mpeg';
+  if (normalized === 'audio/flac' || normalized === 'audio/x-flac') return 'audio/flac';
+  throw new Error(`Unsupported transcription audio MIME type: ${raw}`);
+}
+
 function requestId(value: unknown): string {
   const id = text(value);
   if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) throw new Error('Invalid media submission identity.');
@@ -37,15 +53,40 @@ export class DeepTutorBusinessMedia {
   async request(operation: string, raw: unknown, services: NimiElectronAppBusinessServices, guard: () => void) {
     if (operation === 'media.config') {
       object(raw, []);
-      const snapshot = await services.aiConfig.get();
-      guard();
-      return { revision: snapshot.revision, selections: snapshot.effectiveSelections
-        .filter(row => CAPABILITIES.includes(row.capabilityContract))
-        .map(({ capabilityContract, state, reasons }) => ({ capabilityContract, state, reasons })) };
+      const byCapability = new Map<string, { capabilityContract: string; state: string; reasons: readonly string[] }>();
+      let primaryRevision = '0';
+      for (const { slotId, capabilityContract } of DECLARED_SLOT_CONTRACTS) {
+        try {
+          const snapshot = await services.aiConfig.get({ slotId });
+          guard();
+          if (slotId === 'main' && snapshot.revision) primaryRevision = snapshot.revision;
+          const match = snapshot.effectiveSelections.find((row) => row.capabilityContract === capabilityContract);
+          if (match) {
+            byCapability.set(capabilityContract, {
+              capabilityContract: match.capabilityContract,
+              state: match.state,
+              reasons: match.reasons,
+            });
+          } else {
+            for (const row of snapshot.effectiveSelections) {
+              if (CAPABILITIES.includes(row.capabilityContract as (typeof CAPABILITIES)[number]) && !byCapability.has(row.capabilityContract)) {
+                byCapability.set(row.capabilityContract, {
+                  capabilityContract: row.capabilityContract,
+                  state: row.state,
+                  reasons: row.reasons,
+                });
+              }
+            }
+          }
+        } catch {
+          // Slot not yet configured; omit so readiness classifies it as not_selected.
+        }
+      }
+      return { revision: primaryRevision, selections: [...byCapability.values()] };
     }
     if (operation === 'media.voices') {
       object(raw, []);
-      const voices = await services.aiConfig.listOptions({ kind: 'preset-voices' });
+      const voices = await services.aiConfig.listOptions({ kind: 'preset-voices', slotId: 'speech' });
       guard();
       if (voices.kind !== 'preset-voices') throw new Error('Nimi returned an unexpected voice list.');
       return { voices: voices.options.map(voice => voice.voiceId) };
@@ -74,9 +115,11 @@ export class DeepTutorBusinessMedia {
       const input = object(raw, ['requestId', 'type', 'parameters', 'audioId']);
       const id = requestId(input.requestId);
       let spec: NimiLocalAppScenarioJobSpec;
+      let slotId: 'speech' | 'transcribe' | 'image' | 'video';
       if (input.type === 'speech-synthesize') {
+        slotId = 'speech';
         const p = object(input.parameters, ['text', 'voice', 'format']);
-        const voices = await services.aiConfig.listOptions({ kind: 'preset-voices' });
+        const voices = await services.aiConfig.listOptions({ kind: 'preset-voices', slotId: 'speech' });
         guard();
         if (voices.kind !== 'preset-voices') throw new Error('Nimi returned an unexpected voice list.');
         if ((voices.options.length > 0 || p.voice) && !voices.options.some(voice => voice.voiceId === p.voice)) {
@@ -85,25 +128,63 @@ export class DeepTutorBusinessMedia {
         spec = { type: 'speech-synthesize', text: text(p.text), language: '', audioFormat: text(p.format, true),
           emotion: '', voiceRef: p.voice ? { type: 'preset', id: text(p.voice) } : null, timingMode: 'none', voiceRenderHints: null };
       } else if (input.type === 'speech-transcribe') {
+        slotId = 'transcribe';
         const p = object(input.parameters, ['mimeType', 'language', 'timestamps']);
         const upload = this.uploads.get(text(input.audioId));
         if (!upload || upload.offset !== upload.bytes.length || typeof p.timestamps !== 'boolean') throw new Error('Incomplete transcription input.');
-        spec = { type: 'speech-transcribe', mimeType: text(p.mimeType), language: text(p.language, true), timestamps: p.timestamps,
-          prompt: '', responseFormat: '', audioSource: { type: 'bytes', bytes: upload.bytes } };
+        const mimeType = normalizeAudioUploadMime(text(p.mimeType));
+        const uploaded = await services.ai.artifacts.upload(
+          mimeType === 'audio/flac'
+            ? { bytes: upload.bytes, mimeType, audioPreparation: { profile: 'canonical-pcm-v1' } }
+            : { bytes: upload.bytes, mimeType },
+        );
+        guard();
+        spec = {
+          type: 'speech-transcribe',
+          mimeType: uploaded.mimeType || mimeType,
+          language: text(p.language, true),
+          timestamps: p.timestamps,
+          prompt: '',
+          responseFormat: '',
+          inputs: [{ role: 'source', mediaKind: 'audio', ref: { artifactId: uploaded.artifactId } }],
+        };
         this.uploads.delete(input.audioId);
       } else if (input.type === 'image-generate') {
+        slotId = 'image';
         const p = object(input.parameters, ['prompt', 'size', 'quality', 'style', 'n']);
         if (!Number.isInteger(p.n) || p.n < 1 || p.n > 4) throw new Error('Invalid image count.');
-        spec = { type: 'image-generate', prompt: text(p.prompt), n: p.n, size: text(p.size, true), quality: text(p.quality, true), style: text(p.style, true),
-          negativePrompt: '', aspectRatio: '', referenceImages: [], referenceImageArtifactId: '', mask: '', responseFormat: '' };
+        spec = {
+          type: 'image-generate',
+          prompt: text(p.prompt),
+          negativePrompt: '',
+          n: p.n,
+          size: text(p.size, true),
+          aspectRatio: '',
+          quality: text(p.quality, true),
+          style: text(p.style, true),
+        };
       } else if (input.type === 'video-generate') {
+        slotId = 'video';
         const p = object(input.parameters, ['prompt', 'ratio', 'durationSec', 'resolution']);
         if (p.durationSec !== undefined && (!Number.isFinite(p.durationSec) || p.durationSec <= 0)) throw new Error('Invalid video duration.');
         const prompt = text(p.prompt);
-        spec = { type: 'video-generate', prompt, negativePrompt: '', mode: 't2v', content: [{ type: 'text', role: 'prompt', text: prompt }],
-          options: { ratio: text(p.ratio, true), resolution: text(p.resolution, true), ...(p.durationSec === undefined ? {} : { durationSec: p.durationSec }) } };
+        spec = {
+          type: 'video-generate',
+          prompt,
+          negativePrompt: '',
+          mode: 't2v',
+          inputs: [],
+          options: {
+            ratio: text(p.ratio, true),
+            resolution: text(p.resolution, true),
+            ...(p.durationSec === undefined ? {} : { durationSeconds: p.durationSec }),
+          },
+        };
       } else throw new Error('Unsupported media task.');
-      const result = await services.ai.scenarioJobs.submit(spec, { clientSubmissionId: id });
+      const result = await services.ai.scenarioJobs.submit(spec, {
+        clientSubmissionId: id,
+        selection: { slotId },
+      });
       guard(); return jobProjection(result.job);
     }
     if (operation === 'media.lookup') {

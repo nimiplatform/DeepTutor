@@ -1,5 +1,5 @@
 {
-  "fingerprint": "217ce5eb89e1603d7f49a8aadbd6cc51065618e99f51905d596a44ff13f0e859",
+  "fingerprint": "5e6f21d6cdfdec8cc944c6aa8b57384a48f07b576df9a8941b1080c53cb513c1",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -818,8 +818,24 @@
         ]
       },
       {
+        "path": "/knowledge-bases/{kb_name}/file-preview-text",
+        "name": "serve_kb_raw_file_text_preview_by_query",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
         "path": "/knowledge-bases/{kb_name}/file-preview-text/{filename:path}",
         "name": "serve_kb_raw_file_text_preview",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/file",
+        "name": "serve_kb_raw_file_by_query",
         "kind": "http",
         "methods": [
           "GET"
@@ -855,6 +871,14 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/file",
+        "name": "delete_kb_file_by_query",
+        "kind": "http",
+        "methods": [
+          "DELETE"
         ]
       },
       {

@@ -4,19 +4,20 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell, webContents } from 'electron';
 import { configureNimiElectronAppHostProfile } from '@nimiplatform/kit/shell/electron/host-profile';
+import type { NimiElectronLocalAppTunnelProxy } from '@nimiplatform/kit/shell/electron/main';
+import type { TunnelAuthForwarder } from './tunnel-bridge.js';
 // @nimi-authority: rule.nimi.platform.app-ecosystem.p-napp-034c
 try { configureNimiElectronAppHostProfile(app); }
 catch (error) { process.stderr.write(`[deeptutor-host-profile] ${String(error)}\n`); app.exit(78); throw error; }
 import { DeepTutorBackend } from './backend.js';
 import { DeepTutorRendererServer } from './renderer-server.js';
 import { DeepTutorBusinessAI } from './business-ai.js';
-import { DeepTutorWebProvider } from './remote-provider.js';
-import type { NimiElectronAppBusinessServices } from '@nimiplatform/kit/shell/electron/main';
 const {
   isAllowedElectronRendererUrl,
   registerNimiElectronAppAssetProtocolScheme,
   registerNimiElectronAppBridge,
 } = await import('@nimiplatform/kit/shell/electron/main');
+const { DEEPTUTOR_TUNNEL_ROUTES, createTunnelAuthForwarder } = await import('./tunnel-bridge.js');
 
 declare const __NIMI_ELECTRON_PRODUCTION__: boolean;
 
@@ -36,19 +37,71 @@ const backend = new DeepTutorBackend();
 const rendererServer = new DeepTutorRendererServer();
 let businessAI: DeepTutorBusinessAI | undefined;
 let bridge: ReturnType<typeof registerNimiElectronAppBridge> | undefined;
-let remote: DeepTutorWebProvider | undefined;
-let remoteGeneration = 0;
-let remoteRetiring: Promise<void> = Promise.resolve();
-let businessServices: NimiElectronAppBusinessServices | undefined;
-function refreshRemote(services?: NimiElectronAppBusinessServices): void {
-  businessServices = services;
-  const generation = ++remoteGeneration;
-  const previous = remote; remote = undefined;
-  remoteRetiring = remoteRetiring.then(() => previous?.close()).then(() => {
-    if (generation === remoteGeneration && services && backend.ready) {
-      remote = new DeepTutorWebProvider(services, backend, path.join(app.getPath('temp'), 'deeptutor-web', String(generation)));
+let tunnelForwarder: TunnelAuthForwarder | undefined;
+let tunnelProxy: NimiElectronLocalAppTunnelProxy | undefined;
+let sessionGeneration = 0;
+let sessionReady = false;
+let shuttingDown = false;
+let quitting = false;
+
+async function startTunnelForActiveSession(generation: number): Promise<void> {
+  if (shuttingDown || quitting || generation !== sessionGeneration || !bridge || !backend.ready) return;
+
+  const previousProxy = tunnelProxy;
+  tunnelProxy = undefined;
+  await previousProxy?.close().catch(() => undefined);
+
+  const previousForwarder = tunnelForwarder;
+  tunnelForwarder = undefined;
+  await previousForwarder?.close().catch(() => undefined);
+
+  if (shuttingDown || quitting || generation !== sessionGeneration || !bridge || !backend.ready) return;
+
+  const forwarder = await createTunnelAuthForwarder({
+    targetOrigin: backend.origin,
+    token: backend.token,
+    routes: DEEPTUTOR_TUNNEL_ROUTES,
+  });
+  if (shuttingDown || quitting || generation !== sessionGeneration || !bridge || !backend.ready) {
+    await forwarder.close().catch(() => undefined);
+    return;
+  }
+  tunnelForwarder = forwarder;
+  try {
+    const proxy = await bridge.startLocalAppTunnel({
+      baseUrl: forwarder.baseUrl,
+      routes: DEEPTUTOR_TUNNEL_ROUTES,
+      locationPolicy: 'strip',
+      onClosed: () => {
+        if (tunnelProxy === proxy) tunnelProxy = undefined;
+        if (tunnelForwarder === forwarder) {
+          tunnelForwarder = undefined;
+          void forwarder.close().catch(() => undefined);
+        }
+      },
+    });
+    if (shuttingDown || quitting || generation !== sessionGeneration) {
+      await proxy.close().catch(() => undefined);
+      await forwarder.close().catch(() => undefined);
+      return;
     }
-  }).catch(error => console.error('DeepTutor Web workspace unavailable:', error));
+    tunnelProxy = proxy;
+  } catch (error) {
+    if (tunnelForwarder === forwarder) tunnelForwarder = undefined;
+    await forwarder.close().catch(() => undefined);
+    throw error;
+  }
+}
+
+async function stopTunnel(): Promise<void> {
+  const closingProxy = tunnelProxy;
+  tunnelProxy = undefined;
+  const closingForwarder = tunnelForwarder;
+  tunnelForwarder = undefined;
+  await Promise.allSettled([
+    closingProxy?.close(),
+    closingForwarder?.close(),
+  ]);
 }
 
 app.setName("DeepTutor");
@@ -69,8 +122,21 @@ void app.whenReady().then(async () => {
     allowedRendererUrls,
     assetMediaPlatform: { protocol, webRequest: session.defaultSession.webRequest, webContents },
     ipcMain,
-    onSessionInvalidated: () => { businessAI?.invalidate(); refreshRemote(); },
-    onSessionReady: (services) => { businessAI?.bind(services); refreshRemote(services); },
+    onSessionInvalidated: () => {
+      sessionReady = false;
+      sessionGeneration += 1;
+      businessAI?.invalidate();
+      void stopTunnel();
+    },
+    onSessionReady: (services) => {
+      sessionReady = true;
+      const generation = sessionGeneration;
+      businessAI?.bind(services);
+      void startTunnelForActiveSession(generation).catch((error: unknown) => {
+        if (shuttingDown || quitting || generation !== sessionGeneration) return;
+        process.stderr.write(`[deeptutor-tunnel] ${error instanceof Error ? error.message : String(error)}\n`);
+      });
+    },
   });
   // Kit primes its verified technical session on registration. Do not defer
   // that binding until the standalone renderer or Python finishes cold start.
@@ -78,7 +144,13 @@ void app.whenReady().then(async () => {
     backend.start(appRoot, rendererUrl, businessAI),
     ...(startPackagedRenderer ? [rendererServer.start()] : []),
   ]);
-  refreshRemote(businessServices);
+  if (sessionReady) {
+    const generation = sessionGeneration;
+    void startTunnelForActiveSession(generation).catch((error: unknown) => {
+      if (shuttingDown || quitting || generation !== sessionGeneration) return;
+      process.stderr.write(`[deeptutor-tunnel] ${error instanceof Error ? error.message : String(error)}\n`);
+    });
+  }
   await createMainWindow();
   app.on('activate', () => {
     const window = BrowserWindow.getAllWindows()[0];
@@ -89,26 +161,44 @@ void app.whenReady().then(async () => {
   });
 }).catch(async (error) => {
   console.error('DeepTutor Host startup failed:', error);
+  shuttingDown = true;
   try {
     const logs = path.join(app.getPath('userData'), 'workspace', 'logs');
     await mkdir(logs, { recursive: true, mode: 0o700 });
     const details = error instanceof Error ? error.stack || error.message : String(error);
     await writeFile(path.join(logs, 'startup-error.log'), `${new Date().toISOString()}\n${details.slice(-16384)}\n`, { mode: 0o600 });
   } catch { console.error('Could not save the startup diagnostic.'); }
-  await Promise.allSettled([backend.stop(), rendererServer.stop()]);
+  try {
+    bridge?.unregister();
+  } catch { /* Ignore cleanup error during startup failure. */ }
+  await Promise.allSettled([stopTunnel(), backend.stop(), rendererServer.stop()]);
+  quitting = true;
   app.quit();
 });
 
-let quitting = false;
 app.on('before-quit', (event) => {
   if (quitting) return;
   event.preventDefault();
-  businessAI?.invalidate();
-  refreshRemote();
-  bridge?.unregister();
-  void remoteRetiring.then(() => Promise.allSettled([backend.stop(), rendererServer.stop()])).finally(() => {
-    quitting = true; app.quit();
-  });
+  if (shuttingDown) return;
+  shuttingDown = true;
+  sessionReady = false;
+  sessionGeneration += 1;
+  void Promise.resolve()
+    .then(async () => {
+      try {
+        businessAI?.invalidate();
+      } catch { /* Ignore business AI invalidation errors during quit. */ }
+      try {
+        bridge?.unregister();
+      } catch { /* Ignore bridge unregister errors so quit never hangs. */ }
+      await stopTunnel();
+      await Promise.allSettled([backend.stop(), rendererServer.stop()]);
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      quitting = true;
+      app.quit();
+    });
 });
 
 app.on('window-all-closed', () => {

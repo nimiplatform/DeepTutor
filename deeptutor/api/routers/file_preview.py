@@ -35,9 +35,13 @@ def _source_path(source: str, request: Request) -> tuple[Path, str, Path]:
     parsed = urlsplit(source)
     if parsed.scheme or parsed.netloc or parsed.fragment or not parsed.path.startswith("/"):
         raise HTTPException(status_code=400, detail="Preview source must be a local file URL")
+    canonical_path = unquote(parsed.path)
+    allowed_query_params = {"dt_workspace", "workspace", "resource_library"}
+    if re.fullmatch(r"/api/knowledge-bases/[^/]+/file", canonical_path):
+        allowed_query_params = allowed_query_params | {"path"}
     query = parse_qs(parsed.query, keep_blank_values=True)
     if any(
-        name not in {"dt_workspace", "workspace", "resource_library"} or len(values) != 1
+        name not in allowed_query_params or len(values) != 1
         for name, values in query.items()
     ):
         raise HTTPException(status_code=400, detail="Invalid preview source query")
@@ -69,7 +73,6 @@ def _source_path(source: str, request: Request) -> tuple[Path, str, Path]:
         context = workspace_context(inner_scope)
     else:
         context = nullcontext()
-    canonical_path = unquote(parsed.path)
     _assert_surface("reading" if canonical_path.startswith("/api/knowledge-bases/") else "chat")
     try:
         with context:
@@ -121,6 +124,21 @@ def _resolve_authorized_file(path: str, query: dict[str, list[str]]) -> tuple[Pa
                 raise HTTPException(status_code=404, detail="Preview source not found")
             target, item = resolved
         return target, item.filename
+
+    if match := re.fullmatch(r"/api/knowledge-bases/([^/]+)/file", path):
+        from deeptutor.api.routers.knowledge import _resolve_kb_raw_file_or_404
+        from deeptutor.services.workspace.knowledge import library_request
+
+        rel_path = query.get("path", [""])[0]
+        if not rel_path:
+            raise HTTPException(status_code=400, detail="Missing preview file path")
+        library = query.get("resource_library", ["false"])[0]
+        token = library_request.set(library == "true")
+        try:
+            target = _resolve_kb_raw_file_or_404(match.group(1), rel_path)
+        finally:
+            library_request.reset(token)
+        return target, target.name
 
     if match := re.fullmatch(r"/api/knowledge-bases/([^/]+)/files/(.+)", path):
         from deeptutor.api.routers.knowledge import _resolve_kb_raw_file_or_404
