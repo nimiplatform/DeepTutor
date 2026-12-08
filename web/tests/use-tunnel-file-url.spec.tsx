@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type FakeShell = {
   scope: { viewKey: string } | null;
   snapshot: { runtime: { status: string } };
+  slotState?: { source: string; posture: string } | null;
+  getSlotState: (slotId: string) => { source: string; posture: string } | null;
   addEventListener: (name: string, fn: EventListener) => void;
   removeEventListener: (name: string, fn: EventListener) => void;
   emit: (name: string) => void;
@@ -16,13 +18,26 @@ vi.mock("@nimiplatform/app-shell", () => ({
   getNimiShell: () => currentShell,
 }));
 
-import { downloadTunnelFile, useTunnelFileUrl } from "@/lib/use-tunnel-file-url";
+import {
+  downloadTunnelFile,
+  normalizeTunnelFileUrl,
+  useTunnelFileUrl,
+} from "@/lib/use-tunnel-file-url";
+import { workspaceTextStatus } from "@/lib/nimi/web-connection";
+import {
+  bindBrowserWorkspaceStorage,
+  resetBrowserWorkspaceStorage,
+} from "@/shared/storage/web-workspace";
 
 function createFakeShell(status: string, hasScope = status === "connected"): FakeShell {
   const listeners = new Map<string, Set<EventListener>>();
   return {
     scope: hasScope ? { viewKey: "view-1" } : null,
     snapshot: { runtime: { status } },
+    slotState: null,
+    getSlotState() {
+      return this.slotState ?? null;
+    },
     addEventListener(name, fn) {
       if (!listeners.has(name)) listeners.set(name, new Set());
       listeners.get(name)!.add(fn);
@@ -54,9 +69,12 @@ describe("useTunnelFileUrl", () => {
     delete process.env.NIMI_DEEPTUTOR_CARRIER;
     delete (window as { electronAPI?: unknown }).electronAPI;
     currentShell = null;
+    resetBrowserWorkspaceStorage();
+    bindBrowserWorkspaceStorage("a".repeat(64));
   });
 
   afterEach(() => {
+    resetBrowserWorkspaceStorage();
     if (originalCarrier === undefined) {
       delete process.env.NEXT_PUBLIC_NIMI_CARRIER;
     } else {
@@ -132,8 +150,11 @@ describe("useTunnelFileUrl", () => {
       );
     });
     expect(fetchSpy).toHaveBeenCalledWith(
-      "/api/knowledge-bases/kb1/file?path=paper.pdf",
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.stringContaining("/api/knowledge-bases/kb1/file?path=paper.pdf"),
+      expect.objectContaining({
+        credentials: "include",
+        signal: expect.any(AbortSignal),
+      }),
     );
 
     act(() => {
@@ -237,5 +258,88 @@ describe("useTunnelFileUrl", () => {
     );
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(clickSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("rewrites nested /files/outputs/* URLs to /files/outputs/file?path=... for single-segment tunnels", async () => {
+    process.env.NEXT_PUBLIC_NIMI_CARRIER = "web";
+    currentShell = createFakeShell("connected");
+    URL.createObjectURL = vi.fn(() => "blob:deeptutor/lesson-html");
+    URL.revokeObjectURL = vi.fn();
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
+      new Response(new Blob(["<!doctype html>"], { type: "text/html" }), {
+        status: 200,
+      }),
+    );
+
+    const legacyUrl =
+      "/files/outputs/workspace/chat/video_lesson/turn-1/artifacts/lesson.html";
+    expect(normalizeTunnelFileUrl(legacyUrl)).toBe(
+      "/files/outputs/file?path=workspace%2Fchat%2Fvideo_lesson%2Fturn-1%2Fartifacts%2Flesson.html",
+    );
+    expect(
+      normalizeTunnelFileUrl(
+        "/files/outputs/file?path=workspace%2Fchat%2Fvideo_lesson%2Fturn-1%2Fartifacts%2Flesson.html",
+      ),
+    ).toBe(
+      "/files/outputs/file?path=workspace%2Fchat%2Fvideo_lesson%2Fturn-1%2Fartifacts%2Flesson.html",
+    );
+
+    const view = render(<Probe url={legacyUrl} />);
+    await waitFor(() => {
+      expect(view.getByTestId("resolved").textContent).toBe(
+        "blob:deeptutor/lesson-html",
+      );
+    });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "/files/outputs/file?path=workspace%2Fchat%2Fvideo_lesson%2Fturn-1%2Fartifacts%2Flesson.html",
+      ),
+      expect.objectContaining({
+        credentials: "include",
+        signal: expect.any(AbortSignal),
+      }),
+    );
+    view.unmount();
+  });
+
+  it("classifies real ModelConfigCapabilityPosture values accurately in workspaceTextStatus", () => {
+    process.env.NEXT_PUBLIC_NIMI_CARRIER = "web";
+    const shell = createFakeShell("connected");
+    currentShell = shell;
+
+    for (const posture of [
+      "local-configured",
+      "cloud-configured",
+      "external-configured",
+    ]) {
+      shell.slotState = { source: "local", posture };
+      expect(workspaceTextStatus()).toBe("ready");
+    }
+
+    for (const posture of [
+      "not-configured",
+      "local-selection-missing",
+      "cloud-selection-missing",
+      "external-selection-missing",
+    ]) {
+      shell.slotState = { source: "local", posture };
+      expect(workspaceTextStatus()).toBe("missing");
+    }
+
+    shell.slotState = { source: "unset", posture: "local-configured" };
+    expect(workspaceTextStatus()).toBe("missing");
+
+    for (const posture of [
+      "local-configuration-blocked",
+      "local-configuration-unavailable",
+      "local-feature-mismatch",
+      "cloud-configuration-blocked",
+      "cloud-configuration-unavailable",
+      "external-configuration-blocked",
+      "external-configuration-unavailable",
+    ]) {
+      shell.slotState = { source: "cloud", posture };
+      expect(workspaceTextStatus()).toBe("unavailable");
+    }
   });
 });

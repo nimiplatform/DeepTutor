@@ -208,6 +208,12 @@ test("derives the data-root-relative path from an outputs URL", () => {
     artifactDiskPath(ARTIFACT.url),
     "workspace/chat/chat/turn_1/exec/summary.pptx",
   );
+  assert.equal(
+    artifactDiskPath(
+      "/files/outputs/file?path=workspace%2Fchat%2Fvideo_lesson%2Fturn-1%2Fartifacts%2Flesson.html",
+    ),
+    "workspace/chat/video_lesson/turn-1/artifacts/lesson.html",
+  );
 });
 
 test("decodes percent-escaped segments", () => {

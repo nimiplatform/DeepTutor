@@ -214,6 +214,8 @@ class VideoLessonCapability(TurnCapability):
             if draft.summary:
                 await stream.content(draft.summary, source=self.name, stage="render_output")
 
+        from deeptutor.api.routers.outputs import output_file_url
+
         rel = page.resolve().relative_to(paths.user_data_dir.resolve()).as_posix()
         await emit_capability_result(
             stream,
@@ -223,7 +225,7 @@ class VideoLessonCapability(TurnCapability):
                 "artifacts": [
                     {
                         "type": "html",
-                        "url": f"/files/outputs/{rel}",
+                        "url": output_file_url(rel),
                         "filename": page.name,
                         "content_type": "text/html",
                         "label": title,

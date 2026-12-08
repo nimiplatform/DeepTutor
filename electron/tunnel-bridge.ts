@@ -141,7 +141,7 @@ export const DEEPTUTOR_MANIFEST_TUNNEL_ROUTES: readonly ManifestTunnelRouteEntry
   { path: '/files/attachments/:session_id/:attachment_id/:filename', methods: ['GET'], kind: 'http' },
   { path: '/files/library/:file_id', methods: ['GET'], kind: 'http' },
   { path: '/files/library/:file_id/download', methods: ['GET'], kind: 'http' },
-  { path: '/files/outputs/:output_path', methods: ['GET'], kind: 'http' },
+  { path: '/files/outputs/file', methods: ['GET'], kind: 'http' },
   { path: '/files/workspace-items/:workspace_id/:workspace_item_id', methods: ['GET'], kind: 'http' },
   { path: '/ws', kind: 'websocket' },
   { path: '/ws/books', kind: 'websocket' },

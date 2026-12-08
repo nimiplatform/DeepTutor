@@ -45,7 +45,21 @@ def test_lesson_page_is_served_sandboxed(monkeypatch: pytest.MonkeyPatch, tmp_pa
     app = FastAPI()
     app.include_router(outputs.router, prefix="/files/outputs")
     rel = page.relative_to(service.get_public_outputs_root()).as_posix()
-    response = TestClient(app).get(f"/files/outputs/{rel}")
+    client = TestClient(app)
 
+    response = client.get(f"/files/outputs/{rel}")
     assert response.status_code == 200
     assert response.headers["content-security-policy"].startswith("sandbox allow-scripts")
+
+    query_response = client.get(outputs.output_file_url(rel))
+    assert query_response.status_code == 200
+    assert query_response.headers["content-security-policy"].startswith("sandbox allow-scripts")
+    assert query_response.text == "<!doctype html><script>1</script>"
+
+    for bad_path in (
+        "../secret.html",
+        "/etc/passwd",
+        r"workspace\chat\video_lesson\turn-1\artifacts\lesson.html",
+        "workspace/chat/video_lesson/turn-1/source/Lesson.tsx",
+    ):
+        assert client.get("/files/outputs/file", params={"path": bad_path}).status_code == 404

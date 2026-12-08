@@ -270,6 +270,7 @@ test('tunnel allowlist and forwarder permit core learner workspace routes', asyn
     ['GET', '/api/visualizers/list'],
     ['POST', '/api/voice/tts'],
     ['GET', '/files/library/f-1/download'],
+    ['GET', '/files/outputs/file?path=workspace%2Fchat%2Fvideo_lesson%2Fturn-1%2Fartifacts%2Flesson.html'],
     ['PUT', '/api/settings/nimi-speech-voice'],
     ['GET', '/api/settings/status'],
   ];

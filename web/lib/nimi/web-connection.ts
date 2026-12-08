@@ -1,36 +1,68 @@
 import { getNimiShell } from '@nimiplatform/app-shell';
 import { apiFetch } from '@/shared/api/client';
 import { notify } from '@/lib/notifications';
+import { normalizeTunnelFileUrl } from '@/lib/use-tunnel-file-url';
 import { Capacitor } from '@capacitor/core';
 import { saveAndroidFile } from './android-file';
 
 export const isWebWorkspace = process.env.NEXT_PUBLIC_NIMI_CARRIER === 'web';
 
+const READY_SLOT_POSTURES = new Set([
+  'local-configured',
+  'cloud-configured',
+  'external-configured',
+]);
+
+const MISSING_SLOT_POSTURES = new Set([
+  'not-configured',
+  'local-selection-missing',
+  'cloud-selection-missing',
+  'external-selection-missing',
+]);
+
+const UNAVAILABLE_SLOT_POSTURES = new Set([
+  'local-configuration-blocked',
+  'local-configuration-unavailable',
+  'local-feature-mismatch',
+  'cloud-configuration-blocked',
+  'cloud-configuration-unavailable',
+  'external-configuration-blocked',
+  'external-configuration-unavailable',
+]);
+
+function isWebCarrierActive(): boolean {
+  return isWebWorkspace || process.env.NEXT_PUBLIC_NIMI_CARRIER === 'web';
+}
+
 const connectivity = new EventTarget();
 let shellConnected = false;
-let mainSlotReady = false;
 let mediaObserverInstalled = false;
 
 export function notifyWorkspaceConnectionChanged(): void {
   const shell = getNimiShell();
   shellConnected = Boolean(shell?.scope);
-  const slot = shell?.getSlotState('main');
-  mainSlotReady = slot ? slot.source !== 'unset' && slot.posture !== 'missing' && slot.posture !== 'unavailable' : shellConnected;
   connectivity.dispatchEvent(new Event('change'));
 }
 
 export function usesWebModelEditor(): boolean {
-  return isWebWorkspace;
+  return isWebCarrierActive();
 }
 
-export function workspaceTextStatus(): string {
-  if (!isWebWorkspace) return 'ready';
+export function workspaceTextStatus(): 'ready' | 'missing' | 'unavailable' {
+  if (!isWebCarrierActive()) return 'ready';
   const shell = getNimiShell();
   const slot = shell?.getSlotState('main');
   if (!slot) return shell?.scope ? 'ready' : 'missing';
-  if (slot.source === 'unset' || slot.posture === 'missing') return 'missing';
-  if (slot.posture === 'unavailable' || slot.posture === 'blocked') return 'unavailable';
-  return mainSlotReady ? 'ready' : 'ready';
+  if (slot.source === 'unset' || MISSING_SLOT_POSTURES.has(slot.posture)) {
+    return 'missing';
+  }
+  if (UNAVAILABLE_SLOT_POSTURES.has(slot.posture)) {
+    return 'unavailable';
+  }
+  if (READY_SLOT_POSTURES.has(slot.posture)) {
+    return 'ready';
+  }
+  return 'unavailable';
 }
 
 export function watchWorkspaceConnection(update: () => void): () => void {
@@ -87,7 +119,8 @@ export function installTunnelMediaObserver(): () => void {
     const current = activeUrls.get(node);
     if (current && current.raw === parsed.href) return;
     const requestedHref = parsed.href;
-    void apiFetch(requestedHref)
+    const tunnelPath = normalizeTunnelFileUrl(`${parsed.pathname}${parsed.search}`);
+    void apiFetch(tunnelPath)
       .then(async (response) => {
         if (!response.ok) return;
         const blob = await response.blob();
@@ -141,15 +174,20 @@ export function installTunnelMediaObserver(): () => void {
     } catch {
       return;
     }
+    const tunnelPath = normalizeTunnelFileUrl(`${url.pathname}${url.search}`);
+    const fallbackName =
+      url.pathname === '/files/outputs/file'
+        ? (url.searchParams.get('path')?.split('/').pop() || 'deeptutor-file')
+        : decodeURIComponent(url.pathname.split('/').pop() || 'deeptutor-file');
     const hasDownload = anchor.hasAttribute('download');
     if (mobile && hasDownload && (url.origin === location.origin || ['blob:', 'data:'].includes(url.protocol))) {
       event.preventDefault();
       event.stopImmediatePropagation();
       void (async () => {
-        const response = await apiFetch(url);
+        const response = await apiFetch(isTunnelAssetUrl(url) ? tunnelPath : url);
         if (!response.ok) throw new Error(`File download failed (HTTP ${response.status}).`);
         const blob = await response.blob();
-        const name = anchor.download || decodeURIComponent(url.pathname.split('/').pop() || 'deeptutor-file');
+        const name = anchor.download || fallbackName;
         await saveAndroidFile(blob, name, new AbortController().signal);
       })().catch((error) => notify(String(error), { tone: 'error' }));
       return;
@@ -158,14 +196,14 @@ export function installTunnelMediaObserver(): () => void {
       event.preventDefault();
       event.stopImmediatePropagation();
       void (async () => {
-        const response = await apiFetch(url);
+        const response = await apiFetch(tunnelPath);
         if (!response.ok) throw new Error(`File download failed (HTTP ${response.status}).`);
         const blob = await response.blob();
         const blobUrl = URL.createObjectURL(blob);
         if (hasDownload) {
           const temp = document.createElement('a');
           temp.href = blobUrl;
-          temp.download = anchor.download || decodeURIComponent(url.pathname.split('/').pop() || 'deeptutor-file');
+          temp.download = anchor.download || fallbackName;
           document.body.appendChild(temp);
           temp.click();
           temp.remove();

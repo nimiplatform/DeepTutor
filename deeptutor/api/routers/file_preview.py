@@ -37,7 +37,10 @@ def _source_path(source: str, request: Request) -> tuple[Path, str, Path]:
         raise HTTPException(status_code=400, detail="Preview source must be a local file URL")
     canonical_path = unquote(parsed.path)
     allowed_query_params = {"dt_workspace", "workspace", "resource_library"}
-    if re.fullmatch(r"/api/knowledge-bases/[^/]+/file", canonical_path):
+    if (
+        re.fullmatch(r"/api/knowledge-bases/[^/]+/file", canonical_path)
+        or canonical_path == "/files/outputs/file"
+    ):
         allowed_query_params = allowed_query_params | {"path"}
     query = parse_qs(parsed.query, keep_blank_values=True)
     if any(
@@ -96,16 +99,23 @@ def _resolve_authorized_file(path: str, query: dict[str, list[str]]) -> tuple[Pa
             raise HTTPException(status_code=404, detail="Preview source not found")
         return target, match.group(3)
 
-    if path.startswith("/files/outputs/"):
+    if path == "/files/outputs/file" or path.startswith("/files/outputs/"):
         from deeptutor.api.routers.outputs import (
             _request_path_service,
             _resolve_output,
             _resolve_partner_output,
+            _validate_relative_output_path,
         )
 
-        relative = path.removeprefix("/files/outputs/")
+        if path == "/files/outputs/file":
+            relative = query.get("path", [""])[0]
+            if not relative:
+                raise HTTPException(status_code=400, detail="Missing preview file path")
+        else:
+            relative = path.removeprefix("/files/outputs/")
         try:
-            target = _resolve_output(_request_path_service(), relative)
+            clean_relative = _validate_relative_output_path(relative)
+            target = _resolve_output(_request_path_service(), clean_relative)
         except HTTPException:
             target = _resolve_partner_output(relative)
             if target is None:

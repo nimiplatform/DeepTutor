@@ -148,7 +148,7 @@ const compiledBusinessRoutes: readonly CompiledBusinessRoute[] = businessRoutes.
 /** Fine-grained defense-in-depth route guard used by the local pc-app-tunnel forwarder. */
 export function isExposedBusinessHttpRoute(method: string, pathname: string): boolean {
   const upperMethod = method.toUpperCase();
-  if (upperMethod === 'GET' && pathname === '/api/settings/status') return true;
+  if (upperMethod === 'GET' && (pathname === '/api/settings/status' || pathname === '/files/outputs/file')) return true;
   if (isDeniedBusinessRoutePath(pathname)) {
     return false;
   }

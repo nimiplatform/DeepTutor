@@ -413,7 +413,7 @@ remote_access:
     - path: /files/library/:file_id/download
       methods: [GET]
       kind: http
-    - path: /files/outputs/:output_path
+    - path: /files/outputs/file
       methods: [GET]
       kind: http
     - path: /files/workspace-items/:workspace_id/:workspace_item_id

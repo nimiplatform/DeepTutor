@@ -5,6 +5,10 @@ import { AssistantMessage } from "@/features/chat/messages/ChatMessageList";
 import type { StreamEvent } from "@/features/chat/model/protocol";
 import { compactTracePreview } from "@/features/chat/trace/memory";
 import { initI18n } from "@/i18n/init";
+import {
+  bindBrowserWorkspaceStorage,
+  resetBrowserWorkspaceStorage,
+} from "@/shared/storage/web-workspace";
 
 initI18n("en");
 const transport = vi.hoisted(() => ({ emit: undefined as undefined | ((e: StreamEvent) => void) }));
@@ -87,6 +91,42 @@ describe("video lesson result delivery", () => {
     render(<AssistantMessage msg={{ capability: "video_lesson", content: summary,
       events: [event("result", 3, { title: "Calculus", artifacts: [{ type: "html", url: " " }] }), done] }} isStreaming={false} />);
     expect(screen.queryByTitle("Calculus")).toBeNull();
+  });
+
+  it("loads nested lesson HTML through tunnel apiFetch into a sandboxed iframe on Hosted Web", async () => {
+    const prevCarrier = process.env.NEXT_PUBLIC_NIMI_CARRIER;
+    const prevCreate = URL.createObjectURL;
+    const prevRevoke = URL.revokeObjectURL;
+    process.env.NEXT_PUBLIC_NIMI_CARRIER = "web";
+    resetBrowserWorkspaceStorage();
+    bindBrowserWorkspaceStorage("b".repeat(64));
+    URL.createObjectURL = vi.fn(() => "blob:deeptutor/video-lesson-1");
+    URL.revokeObjectURL = vi.fn();
+    const fetchSpy = vi.spyOn(window, "fetch").mockResolvedValue(
+      new Response(new Blob(["<!doctype html><body>Lesson</body>"], { type: "text/html" }), {
+        status: 200,
+      }),
+    );
+    try {
+      const view = render(
+        <AssistantMessage msg={{ capability: "video_lesson", content: summary, events: [result, done] }} isStreaming={false} />,
+      );
+      const iframe = await screen.findByTitle("Calculus");
+      expect(iframe).toHaveAttribute("src", "blob:deeptutor/video-lesson-1");
+      expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/^\/files\/outputs\/file\?.*path=workspace%2Fchat%2Fvideo_lesson%2Fturn-1%2Fartifacts%2Flesson\.html/),
+        expect.objectContaining({ credentials: "include", signal: expect.any(AbortSignal) }),
+      );
+      view.unmount();
+    } finally {
+      fetchSpy.mockRestore();
+      resetBrowserWorkspaceStorage();
+      URL.createObjectURL = prevCreate;
+      URL.revokeObjectURL = prevRevoke;
+      if (prevCarrier === undefined) delete process.env.NEXT_PUBLIC_NIMI_CARRIER;
+      else process.env.NEXT_PUBLIC_NIMI_CARRIER = prevCarrier;
+    }
   });
 
 });

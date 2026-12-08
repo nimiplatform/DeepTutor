@@ -25,8 +25,17 @@ const OUTPUTS_URL_PREFIX = "/files/outputs/";
  * that is not an outputs URL.
  */
 export function artifactDiskPath(url?: string): string | null {
-  if (!url || !url.startsWith(OUTPUTS_URL_PREFIX)) return null;
-  const relative = url.slice(OUTPUTS_URL_PREFIX.length);
+  if (!url) return null;
+  if (url.startsWith("/files/outputs/file?")) {
+    const query = url.slice("/files/outputs/file?".length);
+    const value = new URLSearchParams(query).get("path");
+    return value || null;
+  }
+  if (!url.startsWith(OUTPUTS_URL_PREFIX)) return null;
+  const queryIndex = url.indexOf("?");
+  const relative = (queryIndex >= 0 ? url.slice(0, queryIndex) : url).slice(
+    OUTPUTS_URL_PREFIX.length,
+  );
   try {
     return decodeURIComponent(relative) || null;
   } catch {

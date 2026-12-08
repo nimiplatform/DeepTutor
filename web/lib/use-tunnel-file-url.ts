@@ -2,6 +2,34 @@
 
 import { getNimiShell } from "@nimiplatform/app-shell";
 import { useEffect, useState } from "react";
+import { apiFetch } from "@/shared/api/client";
+
+const OUTPUTS_URL_PREFIX = "/files/outputs/";
+
+/**
+ * Rewrites nested `/files/outputs/<relative>` URLs to the single-segment
+ * query route `/files/outputs/file?path=<relative>` so they traverse the
+ * Hosted Web / remote pc-app-tunnel allowlist.
+ */
+export function normalizeTunnelFileUrl(url: string): string {
+  if (!url.startsWith(OUTPUTS_URL_PREFIX)) return url;
+  const queryIndex = url.indexOf("?");
+  const pathname = queryIndex >= 0 ? url.slice(0, queryIndex) : url;
+  if (pathname === "/files/outputs/file") return url;
+  const rawRelative = pathname.slice(OUTPUTS_URL_PREFIX.length);
+  if (!rawRelative) return url;
+  let relative: string;
+  try {
+    relative = decodeURIComponent(rawRelative);
+  } catch {
+    relative = rawRelative;
+  }
+  const params = new URLSearchParams(
+    queryIndex >= 0 ? url.slice(queryIndex + 1) : "",
+  );
+  params.set("path", relative);
+  return `/files/outputs/file?${params.toString()}`;
+}
 
 export function isRemoteTunnelWebMode(): boolean {
   if (typeof window === "undefined") return false;
@@ -42,7 +70,7 @@ function isShellConnected(shell: ReturnType<typeof getNimiShell>): boolean {
 /**
  * Resolves `/api/*` and `/files/*` URLs to revocable `blob:` object URLs in
  * Hosted Web / remote tunnel mode so `<iframe>`, `<img>`, `<video>`, and
- * `<a download>` route through `@nimiplatform/app-shell`'s `window.fetch`
+ * `<a download>` route through `apiFetch` and `@nimiplatform/app-shell`'s
  * DC2 tunnel instead of hitting the static host origin.
  *
  * Outside remote tunnel mode (e.g. Electron desktop) or for non-tunnel URLs
@@ -102,8 +130,8 @@ export function useTunnelFileUrl(url: string | null): string | null {
 
     setResolved(null);
 
-    void window
-      .fetch(url, { signal: controller.signal })
+    const fetchUrl = normalizeTunnelFileUrl(url);
+    void apiFetch(fetchUrl, { signal: controller.signal })
       .then((response) => {
         if (!response.ok) {
           throw new Error(`Tunnel file request failed (${response.status})`);
@@ -158,7 +186,8 @@ export async function downloadTunnelFile(
     triggerAnchorDownload(existingBlobUrl, filename);
     return;
   }
-  const response = await window.fetch(url);
+  const fetchUrl = shouldFetchViaTunnel(url) ? normalizeTunnelFileUrl(url) : url;
+  const response = await apiFetch(fetchUrl);
   if (!response.ok) {
     throw new Error(`Tunnel file download failed (${response.status})`);
   }

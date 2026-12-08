@@ -167,10 +167,16 @@ def _resolve_artifact_path(url: str) -> Path | None:
             return path
         except (OSError, ValueError):
             return None
-    if not url.startswith(_OUTPUTS_URL_PREFIX):
+    if url == "/files/outputs/file":
+        relative_path = parse_qs(parsed.query, keep_blank_values=True).get("path", [""])[0]
+        if not relative_path:
+            return None
+    elif url.startswith(_OUTPUTS_URL_PREFIX):
+        relative_path = unquote(url[len(_OUTPUTS_URL_PREFIX) :])
+    else:
         return None
     service = get_path_service()
-    candidate = service.get_public_outputs_root() / unquote(url[len(_OUTPUTS_URL_PREFIX) :])
+    candidate = service.get_public_outputs_root() / relative_path
     if not service.is_public_output_path(candidate):
         return None
     return candidate.resolve()

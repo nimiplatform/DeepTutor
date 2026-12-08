@@ -1,8 +1,12 @@
 "use client";
 
-import { Clapperboard, Code2, ExternalLink, Timer } from "lucide-react";
+import { Clapperboard, Code2, ExternalLink, Loader2, Timer } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { apiUrl } from "@/lib/api";
+import { apiUrl } from "@/shared/api/client";
+import {
+  shouldFetchViaTunnel,
+  useTunnelFileUrl,
+} from "@/lib/use-tunnel-file-url";
 import type { VideoLessonResult } from "@/lib/video-lesson-types";
 
 export default function VideoLessonViewer({
@@ -12,10 +16,13 @@ export default function VideoLessonViewer({
 }) {
   const { t } = useTranslation();
   const url = result.page.url;
-  const src =
+  const rawSrc =
     url.startsWith("http://") || url.startsWith("https://")
       ? url
       : apiUrl(url);
+  const needsTunnel = shouldFetchViaTunnel(rawSrc);
+  const tunnelSrc = useTunnelFileUrl(rawSrc);
+  const iframeSrc = needsTunnel ? tunnelSrc : rawSrc;
 
   return (
     <div className="mb-3 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--card)]/70 p-3">
@@ -24,27 +31,39 @@ export default function VideoLessonViewer({
           <Clapperboard size={14} className="shrink-0" />
           <span className="truncate">{result.title || t("Video Lesson")}</span>
         </div>
-        <a
-          href={src}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
-        >
-          <ExternalLink size={12} />
-          {t("Open in new tab")}
-        </a>
+        {iframeSrc ? (
+          <a
+            href={iframeSrc}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            <ExternalLink size={12} />
+            {t("Open in new tab")}
+          </a>
+        ) : null}
       </div>
 
       {/* The page runs model-written code: scripts yes, same-origin access no. */}
-      <iframe
-        src={src}
-        title={result.title || t("Video Lesson")}
-        sandbox="allow-scripts"
-        allow="fullscreen"
-        allowFullScreen
-        loading="lazy"
-        className="aspect-video w-full rounded-xl border border-[var(--border)] bg-[#fdfcf9]"
-      />
+      {iframeSrc ? (
+        <iframe
+          src={iframeSrc}
+          title={result.title || t("Video Lesson")}
+          sandbox="allow-scripts"
+          allow="fullscreen"
+          allowFullScreen
+          loading="lazy"
+          className="aspect-video w-full rounded-xl border border-[var(--border)] bg-[#fdfcf9]"
+        />
+      ) : (
+        <div
+          role="status"
+          aria-label={t("Loading video lesson")}
+          className="flex aspect-video w-full items-center justify-center rounded-xl border border-[var(--border)] bg-[#fdfcf9] text-[var(--muted-foreground)]"
+        >
+          <Loader2 size={18} className="animate-spin" />
+        </div>
+      )}
 
       {result.durationSeconds || result.attempts > 1 ? (
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
