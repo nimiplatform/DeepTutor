@@ -10,7 +10,7 @@ To ask questions about a document, choose an embedding model, add the document t
 
 ## Continue in a browser
 
-Keep DeepTutor and Nimi Home running on the PC that holds your materials. Sign in to the Web app with the same Nimi account. In Home, allow the DeepTutor Web app to use the PC learning workspace under **Integrations**. Individual permissions govern which learning records you can read or edit. If your PC workspace uses DeepTutor business accounts, its own login still applies.
+Keep DeepTutor and Nimi Home running on the PC that holds your materials. Sign in to the Web app with the same Nimi account, then approve the DeepTutor remote tunnel source in Nimi Home (**Remote Access**) bound to your PC DeepTutor installation. Remote access operates on your personal single-owner PC workspace.
 
 The browser uses the PC workspace for learning tasks. You can edit an unsent question during a brief disconnection and send it after reconnecting. Signing out closes that Web workspace. Your saved conversations and materials stay on the PC. Removing the program leaves its learning data in place.
 

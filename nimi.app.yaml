@@ -1,11 +1,472 @@
+schema_version: 2
 app_id: org.nimiplatform.deeptutor
 public_slug: deeptutor
-display_name: DeepTutor
-version: 1.6.22
 profile: standalone
 manifest_role: submitted-input
+carriers:
+  - native
+  - web
+  - mobile
+surface_tone: auto
+access_mode: auth-required
+locales:
+  en:
+    display_name: DeepTutor
+    summary: Ask questions, study readings with citations and keep the explanations worth revisiting in your PC learning workspace.
+  zh:
+    display_name: DeepTutor
+    summary: 围绕问题和材料提问，查看带出处的解释，再把值得复习的答案整理到电脑上的学习笔记中。
+app_access:
+  - runtime.consume
+  - remote.tunnel
+ai_slots:
+  - slot_id: main
+    capability_contract: text.generate
+    label: Learning & Writing
+    description: Primary model for tutoring, problem solving, and Co-Writer.
+    required: true
+  - slot_id: embed
+    capability_contract: text.embed
+    label: Document Embeddings
+    description: Embedding model for indexing and searching knowledge bases and study documents.
+    required: false
+  - slot_id: speech
+    capability_contract: audio.synthesize
+    label: Read-Aloud Speech
+    description: Optional speech model and voice for reading explanations and lessons aloud.
+    required: false
+  - slot_id: transcribe
+    capability_contract: audio.transcribe
+    label: Speech Transcription
+    description: Optional speech-to-text model for voice recording and audio study materials.
+    required: false
+  - slot_id: image
+    capability_contract: image.generate
+    label: Image Generation
+    description: Optional model for generating diagrams and visual study illustrations.
+    required: false
+  - slot_id: video
+    capability_contract: video.generate
+    label: Video Generation
+    description: Optional model for generating study explanation videos.
+    required: false
+remote_access:
+  mode: pc-app-tunnel
+  routes:
+    - path: /api/auth/avatar/:user_id
+      methods: [GET]
+      kind: http
+    - path: /api/auth/login
+      methods: [POST]
+      kind: http
+    - path: /api/auth/logout
+      methods: [POST]
+      kind: http
+    - path: /api/auth/profile
+      methods: [GET, PUT]
+      kind: http
+    - path: /api/auth/profile/learner-profile
+      methods: [GET, PUT]
+      kind: http
+    - path: /api/auth/status
+      methods: [GET]
+      kind: http
+    - path: /api/books
+      methods: [GET, POST]
+      kind: http
+    - path: /api/books/:book_id
+      methods: [DELETE, GET]
+      kind: http
+    - path: /api/books/:book_id/export
+      methods: [GET]
+      kind: http
+    - path: /api/books/:book_id/pages/:page_id
+      methods: [GET]
+      kind: http
+    - path: /api/books/:book_id/spine
+      methods: [GET]
+      kind: http
+    - path: /api/books/progress/visit
+      methods: [POST]
+      kind: http
+    - path: /api/books/quiz-attempt
+      methods: [POST]
+      kind: http
+    - path: /api/calendar/calendars
+      methods: [GET, POST]
+      kind: http
+    - path: /api/calendar/events
+      methods: [GET, POST]
+      kind: http
+    - path: /api/calendar/events/:id
+      methods: [DELETE, PATCH]
+      kind: http
+    - path: /api/capabilities/registered
+      methods: [GET]
+      kind: http
+    - path: /api/creations/drafts/:draft_id
+      methods: [GET]
+      kind: http
+    - path: /api/creations/drafts/:draft_id/approve
+      methods: [POST]
+      kind: http
+    - path: /api/dashboard/:entry_id
+      methods: [GET]
+      kind: http
+    - path: /api/dashboard/learning-library/:kind
+      methods: [GET]
+      kind: http
+    - path: /api/dashboard/source-library/:kind
+      methods: [GET]
+      kind: http
+    - path: /api/documents
+      methods: [GET, POST]
+      kind: http
+    - path: /api/documents/:doc_id
+      methods: [DELETE, GET, PUT]
+      kind: http
+    - path: /api/documents/:doc_id/assets
+      methods: [POST]
+      kind: http
+    - path: /api/documents/:doc_id/assets/:name
+      methods: [GET]
+      kind: http
+    - path: /api/documents/:doc_id/suggestions
+      methods: [GET, POST]
+      kind: http
+    - path: /api/documents/:doc_id/threads
+      methods: [GET, POST]
+      kind: http
+    - path: /api/documents/actions/edit
+      methods: [POST]
+      kind: http
+    - path: /api/documents/actions/edit-react/stream
+      methods: [POST]
+      kind: http
+    - path: /api/file-preview/pdf
+      methods: [GET, POST]
+      kind: http
+    - path: /api/knowledge-bases
+      methods: [GET, POST]
+      kind: http
+    - path: /api/knowledge-bases/:kb_name
+      methods: [DELETE, GET]
+      kind: http
+    - path: /api/knowledge-bases/:kb_name/file
+      methods: [DELETE, GET]
+      kind: http
+    - path: /api/knowledge-bases/:kb_name/file-preview-text
+      methods: [GET]
+      kind: http
+    - path: /api/knowledge-bases/:kb_name/file-preview-text/:filename
+      methods: [GET]
+      kind: http
+    - path: /api/knowledge-bases/:kb_name/files
+      methods: [GET]
+      kind: http
+    - path: /api/knowledge-bases/:kb_name/files/:filename
+      methods: [DELETE, GET]
+      kind: http
+    - path: /api/knowledge-bases/:kb_name/progress
+      methods: [GET]
+      kind: http
+    - path: /api/knowledge-bases/:kb_name/reindex
+      methods: [POST]
+      kind: http
+    - path: /api/knowledge-bases/:kb_name/source-page
+      methods: [GET]
+      kind: http
+    - path: /api/knowledge-bases/:kb_name/upload
+      methods: [POST]
+      kind: http
+    - path: /api/knowledge-bases/:kb_name/visual-assets/:asset_id
+      methods: [GET]
+      kind: http
+    - path: /api/knowledge-bases/default/:kb_name
+      methods: [PUT]
+      kind: http
+    - path: /api/learning-journal
+      methods: [GET]
+      kind: http
+    - path: /api/mastery-paths/progress
+      methods: [GET]
+      kind: http
+    - path: /api/mastery-paths/progress/:book_id
+      methods: [DELETE, GET, PATCH]
+      kind: http
+    - path: /api/mastery-paths/progress/:book_id/map
+      methods: [GET]
+      kind: http
+    - path: /api/mastery-paths/progress/:book_id/sessions
+      methods: [GET]
+      kind: http
+    - path: /api/mastery-paths/topics
+      methods: [GET, POST]
+      kind: http
+    - path: /api/mastery-paths/topics/:path_id
+      methods: [GET]
+      kind: http
+    - path: /api/mastery-paths/topics/:path_id/sessions
+      methods: [GET]
+      kind: http
+    - path: /api/memory/overview
+      methods: [GET]
+      kind: http
+    - path: /api/notebooks
+      methods: [GET, POST]
+      kind: http
+    - path: /api/notebooks/:notebook_id
+      methods: [DELETE, GET, PUT]
+      kind: http
+    - path: /api/notebooks/:notebook_id/export
+      methods: [GET]
+      kind: http
+    - path: /api/notebooks/:notebook_id/records/:record_id
+      methods: [DELETE, PUT]
+      kind: http
+    - path: /api/notebooks/:notebook_id/records/:record_id/actions/copy
+      methods: [POST]
+      kind: http
+    - path: /api/notebooks/:notebook_id/records/:record_id/actions/move
+      methods: [POST]
+      kind: http
+    - path: /api/notebooks/actions/add-record
+      methods: [POST]
+      kind: http
+    - path: /api/notebooks/actions/add-record-with-summary
+      methods: [POST]
+      kind: http
+    - path: /api/notebooks/records/:record_id/location
+      methods: [GET]
+      kind: http
+    - path: /api/question-notebook/categories
+      methods: [GET, POST]
+      kind: http
+    - path: /api/question-notebook/entries
+      methods: [GET]
+      kind: http
+    - path: /api/question-notebook/entries/:entry_id
+      methods: [DELETE, GET, PATCH]
+      kind: http
+    - path: /api/question-notebook/entries/upsert
+      methods: [POST]
+      kind: http
+    - path: /api/question-notebook/practice/questions/:entry_id/check
+      methods: [POST]
+      kind: http
+    - path: /api/question-notebook/practice/questions/:entry_id/review
+      methods: [POST]
+      kind: http
+    - path: /api/question-notebook/practice/queue
+      methods: [GET]
+      kind: http
+    - path: /api/question-notebook/practice/summary
+      methods: [GET]
+      kind: http
+    - path: /api/reading/library/materials
+      methods: [GET]
+      kind: http
+    - path: /api/reading/materials
+      methods: [GET, POST]
+      kind: http
+    - path: /api/reading/materials/:material_id
+      methods: [DELETE, GET]
+      kind: http
+    - path: /api/reading/materials/:material_id/annotations
+      methods: [GET, PUT]
+      kind: http
+    - path: /api/reading/materials/:material_id/assets/:asset_name
+      methods: [GET]
+      kind: http
+    - path: /api/reading/materials/:material_id/bookmarks
+      methods: [GET, POST]
+      kind: http
+    - path: /api/reading/materials/:material_id/position
+      methods: [GET, PUT]
+      kind: http
+    - path: /api/reading/materials/:material_id/raw
+      methods: [GET]
+      kind: http
+    - path: /api/reading/materials/:material_id/render
+      methods: [GET]
+      kind: http
+    - path: /api/reading/materials/:material_id/transcript
+      methods: [GET]
+      kind: http
+    - path: /api/reading/materials/:material_id/units/:locator
+      methods: [GET]
+      kind: http
+    - path: /api/reading/workspaces
+      methods: [GET, POST]
+      kind: http
+    - path: /api/reading/workspaces/:workspace_id
+      methods: [DELETE, GET, PATCH]
+      kind: http
+    - path: /api/reading/workspaces/:workspace_id/sessions
+      methods: [GET, POST]
+      kind: http
+    - path: /api/sessions
+      methods: [GET]
+      kind: http
+    - path: /api/sessions/:session_id
+      methods: [DELETE, GET, PATCH]
+      kind: http
+    - path: /api/sessions/:session_id/ask-hint
+      methods: [GET]
+      kind: http
+    - path: /api/sessions/:session_id/branch-selection
+      methods: [PUT]
+      kind: http
+    - path: /api/sessions/:session_id/messages/:message_id
+      methods: [DELETE]
+      kind: http
+    - path: /api/sessions/:session_id/messages/:message_id/events
+      methods: [GET]
+      kind: http
+    - path: /api/sessions/:session_id/nimi-media
+      methods: [GET]
+      kind: http
+    - path: /api/sessions/:session_id/nimi-media/:request_id
+      methods: [POST]
+      kind: http
+    - path: /api/sessions/:session_id/organization
+      methods: [GET, PATCH]
+      kind: http
+    - path: /api/sessions/:session_id/quiz-results
+      methods: [POST]
+      kind: http
+    - path: /api/sessions/:session_id/reply-language
+      methods: [PATCH]
+      kind: http
+    - path: /api/settings
+      methods: [GET]
+      kind: http
+    - path: /api/settings/display
+      methods: [GET]
+      kind: http
+    - path: /api/settings/language
+      methods: [PUT]
+      kind: http
+    - path: /api/settings/nimi-speech-voice
+      methods: [PUT]
+      kind: http
+    - path: /api/settings/readiness
+      methods: [GET]
+      kind: http
+    - path: /api/settings/status
+      methods: [GET]
+      kind: http
+    - path: /api/settings/theme
+      methods: [PUT]
+      kind: http
+    - path: /api/settings/ui
+      methods: [GET, PUT]
+      kind: http
+    - path: /api/task-board
+      methods: [GET]
+      kind: http
+    - path: /api/task-board/cards
+      methods: [POST]
+      kind: http
+    - path: /api/task-board/cards/:card_id
+      methods: [PATCH]
+      kind: http
+    - path: /api/tools
+      methods: [GET]
+      kind: http
+    - path: /api/video-learning/materials/:material_id
+      methods: [GET]
+      kind: http
+    - path: /api/video-learning/materials/:material_id/marks
+      methods: [GET, POST]
+      kind: http
+    - path: /api/video-learning/materials/:material_id/notes
+      methods: [GET, POST]
+      kind: http
+    - path: /api/video-learning/materials/:material_id/progress
+      methods: [PUT]
+      kind: http
+    - path: /api/video-learning/materials/:material_id/stream/:format_id
+      methods: [GET]
+      kind: http
+    - path: /api/video-learning/materials/:material_id/subtitles.vtt
+      methods: [GET]
+      kind: http
+    - path: /api/visualizers/:visualizer_id/assets/:asset_path
+      methods: [GET]
+      kind: http
+    - path: /api/visualizers/list
+      methods: [GET]
+      kind: http
+    - path: /api/voice/stt
+      methods: [POST]
+      kind: http
+    - path: /api/voice/tts
+      methods: [POST]
+      kind: http
+    - path: /files/attachments/:session_id/:attachment_id/:filename
+      methods: [GET]
+      kind: http
+    - path: /files/library/:file_id
+      methods: [GET]
+      kind: http
+    - path: /files/library/:file_id/download
+      methods: [GET]
+      kind: http
+    - path: /files/outputs/:output_path
+      methods: [GET]
+      kind: http
+    - path: /files/workspace-items/:workspace_id/:workspace_item_id
+      methods: [GET]
+      kind: http
+    - path: /ws
+      kind: websocket
+    - path: /ws/books
+      kind: websocket
+    - path: /ws/questions/judge
+      kind: websocket
+    - path: /ws/mastery-paths
+      kind: websocket
+    - path: /ws/knowledge-bases/:kb/progress
+      kind: websocket
+storage_policy:
+  kind: app-owned-os-storage
+  os_storage_disclosure:
+    - path_pattern: <Nimi data root>/app-hosts/*/apps/*/user-data/workspace/**
+      purpose: Desktop-prepared Host workspace on Windows and macOS for learning sessions, uploaded materials, retrieval indexes, notebooks, App settings and logs
+      expected_size_band: 100 MiB–20 GiB, depending on imported materials
+build:
+  output_dir: dist-web
+  build_command: pnpm run build:web
+  test_command: pnpm run test:app
+  targets:
+    windows-x86_64:
+      payload_path: dist-electron-package/deeptutor-shell-win32-x64
+      runtime_entry: payload/deeptutor-shell.exe
+      build_command: pnpm run build:electron:production
+    macos-aarch64:
+      payload_path: dist-electron-package/deeptutor-shell-darwin-arm64
+      runtime_entry: payload/deeptutor-shell.app/Contents/MacOS/deeptutor-shell
+      build_command: pnpm run build:electron:production
+local_development:
+  mobile:
+    command: pnpm run dev:android
+  web:
+    origin: ""
+    redirect_uri: ""
+    client_id: ""
+    realm_environment_id: production
+    realm_url: https://realm.nimi.ai
+    official_web_url: https://nimi.ai
+    command: pnpm run dev:web-renderer
+    local:
+      origin: https://127.0.0.1:4485
+      redirect_uri: https://127.0.0.1:4485/
+      client_id: org.nimiplatform.deeptutor.web.dev
+  electron:
+    renderer_origin: http://127.0.0.1:1467
+    host_source_directory: electron
 metadata:
-  summary: A local-first AI learning workspace for studying documents, solving complex problems, taking structured notes, and planning study tasks with Nimi models.
   icon: assets/nimi-app-icon.png
   release_notes: NIMI_RELEASE_NOTES.md
   author: DeepTutor contributors
@@ -26,9 +487,7 @@ metadata:
       surface_tone: dark
     locales:
       en:
-        display_name: DeepTutor
         tagline: Study a problem from question to explanation
-        summary: Ask questions, study readings with citations and keep the explanations worth revisiting in your PC learning workspace.
         highlights:
           - id: steps
             title: Follow the arithmetic
@@ -43,9 +502,7 @@ metadata:
             description: Collect explanations or develop them into a structured report with equations.
             showcase_id: co-writer
       zh:
-        display_name: DeepTutor
         tagline: 从一道题开始，读懂每一步
-        summary: 围绕问题和材料提问，查看带出处的解释，再把值得复习的答案整理到电脑上的学习笔记中。
         introduction_file: NIMI_APP.zh.md
         highlights:
           - id: steps
@@ -137,42 +594,6 @@ metadata:
           alt:
             en: A notebook groups saved work by subject for later review.
             zh: 笔记本按主题整理已保存的学习内容，方便日后复习。
-app_access:
-  - runtime.consume
-  - integration.provide
-  - integration.consume
-capability_contract_refs:
-  - text.generate
-  - text.embed
-  - audio.synthesize
-  - audio.transcribe
-  - image.generate
-  - video.generate
-required_standardized_feature_refs: []
-storage_policy:
-  kind: app-owned-os-storage
-  os_storage_disclosure:
-    - path_pattern: <Nimi data root>/app-hosts/*/apps/*/user-data/workspace/**
-      purpose: Desktop-prepared Host workspace on Windows and macOS for learning sessions, uploaded materials, retrieval indexes, notebooks, App settings and logs
-      expected_size_band: 100 MiB–20 GiB, depending on imported materials
-local_development:
-  mobile:
-    command: pnpm run dev:android
-  web:
-    origin: ""
-    redirect_uri: ""
-    client_id: ""
-    realm_environment_id: production
-    realm_url: https://realm.nimi.ai
-    official_web_url: https://nimi.ai
-    command: pnpm run dev:web-renderer
-    local:
-      origin: https://127.0.0.1:4485
-      redirect_uri: https://127.0.0.1:4485/
-      client_id: org.nimiplatform.deeptutor.web.dev
-  electron:
-    renderer_origin: http://127.0.0.1:1467
-    host_source_directory: electron
 safety_profile:
   intended_audience: general
   content_descriptors:
