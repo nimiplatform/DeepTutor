@@ -273,6 +273,10 @@ test('tunnel allowlist and forwarder permit core learner workspace routes', asyn
     ['GET', '/files/library/f-1/download'],
     ['GET', '/files/outputs/file?path=workspace%2Fchat%2Fvideo_lesson%2Fturn-1%2Fartifacts%2Flesson.html'],
     ['PUT', '/api/settings/nimi-speech-voice'],
+    ['GET', '/api/settings/page-customization'],
+    ['PUT', '/api/settings/page-customization/chat'],
+    ['PUT', '/api/settings/page-customization/learning'],
+    ['PUT', '/api/settings/ui'],
     ['GET', '/api/settings/status'],
   ];
 
@@ -295,6 +299,15 @@ test('tunnel allowlist and forwarder permit core learner workspace routes', asyn
     assert.equal(resp.status, 200, `Forwarder must return 200 for ${method} ${routePath}`);
   }
   assert.equal(h.requests.length, allowedCases.length);
+});
+
+test('page customization only forwards writes for the two learner pages', async (t) => {
+  const h = await startHarness(t);
+  const result = await localRequest(h.forwarder.baseUrl, '/api/settings/page-customization/calendar', {
+    method: 'PUT', body: '{}',
+  });
+  assert.equal(result.status, 403);
+  assert.equal(h.requests.length, 0);
 });
 
 test('remote-policy and tunnel forwarder allow double-dot filenames (Physics..Notes) while rejecting traversal segments', async (t) => {

@@ -36,6 +36,7 @@ import {
 } from "@/context/app-shell-storage";
 import { useAppShell } from "@/context/AppShellContext";
 import { apiFetch, apiUrl } from "@/lib/api";
+import { isWebWorkspace } from "@/lib/nimi/web-connection";
 import { asJsonOrThrow } from "@/shared/api/client";
 import { invalidateLLMOptionsCache } from "@/lib/llm-options";
 import { setModelReasoningEffort } from "@/lib/reasoning-effort";
@@ -816,7 +817,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       if (payload.catalog) {
         setCatalog(payload.catalog);
         setDraft(cloneCatalog(payload.catalog));
-        setCatalogEditable(true);
+        setCatalogEditable(!isWebWorkspace);
       } else {
         setCatalogEditable(false);
       }
@@ -856,9 +857,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       // A draft parked in an earlier session takes over the editable copy —
       // otherwise "Save Draft" would look like it had done nothing at all.
       try {
-        const draftResponse = await apiFetch(apiUrl("/api/settings/draft"));
+        const draftResponse = isWebWorkspace ? null : await apiFetch(apiUrl("/api/settings/draft"));
         if (!isCurrent()) return;
-        if (draftResponse.ok) {
+        if (draftResponse?.ok) {
           const stored = (await draftResponse.json()) as {
             draft: StoredDraft | null;
           };
@@ -1975,18 +1976,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           ),
         );
       }
-      // Park the current state server-side first so Apply promotes exactly
-      // what is on screen, and so credentials typed into a draft never have
-      // to round-trip through the browser as placeholders.
-      const draftResponse = await apiFetch(apiUrl("/api/settings/draft"), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draftEnvelope()),
-      });
-
-      if (!isCurrent()) return;
-      await asJsonOrThrow(draftResponse);
-      if (!isCurrent()) return;
+      if (!isWebWorkspace) {
+        // Stage the host catalog before promoting its changes, including credentials.
+        const draftResponse = await apiFetch(apiUrl("/api/settings/draft"), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(draftEnvelope()),
+        });
+        if (!isCurrent()) return;
+        await asJsonOrThrow(draftResponse);
+        if (!isCurrent()) return;
+      }
 
       // Pages still on screen save themselves — they refresh their own local
       // state and surface their own errors. Everything else pending is
@@ -2025,7 +2025,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           if (!isCurrent()) return;
           /* Applying succeeded; diagnostics can be retried independently. */
         }
-      } else {
+      } else if (!isWebWorkspace) {
         const response = await apiFetch(apiUrl("/api/settings/draft"), {
           method: "DELETE",
         });
@@ -2152,11 +2152,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const isCurrent = captureSettingsOwnership();
     setApplying(true);
     try {
-      const response = await apiFetch(apiUrl("/api/settings/draft"), {
-        method: "DELETE",
-      });
-      if (!isCurrent()) return;
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!isWebWorkspace) {
+        const response = await apiFetch(apiUrl("/api/settings/draft"), {
+          method: "DELETE",
+        });
+        if (!isCurrent()) return;
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      }
       clearPending();
       setStoredDraft(null);
       setSavedSignature(null);

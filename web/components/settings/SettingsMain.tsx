@@ -12,6 +12,7 @@ import { SettingsLoadStatusBanner } from './SettingsLoadStatusBanner'
 import { SETTINGS_RETURN_KEY } from './SettingsReturnTracker'
 import Modal from '@/components/common/Modal'
 import { useSettings } from '@/features/settings/store/SettingsStore'
+import { isWebWorkspace } from '@/lib/nimi/web-connection'
 
 export default function SettingsMain({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation()
@@ -114,11 +115,13 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
               {toast}
             </p>
           )}
-          <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">
-            {t(
-              'Save a draft before leaving. You can return and apply it later; your current settings will keep working.'
-            )}
-          </p>
+          {!isWebWorkspace && (
+            <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">
+              {t(
+                'Save a draft before leaving. You can return and apply it later; your current settings will keep working.'
+              )}
+            </p>
+          )}
           <div className="flex flex-wrap justify-end gap-2">
             <button
               type="button"
@@ -128,19 +131,21 @@ export default function SettingsMain({ children }: { children: React.ReactNode }
             >
               {t('Keep editing')}
             </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={async () => {
-                const saved = await saveDraft()
-                if (saved === null) return
-                if (saved) returnToApp()
-                else setLeaveFailed(true)
-              }}
-              className="rounded-lg bg-[var(--foreground)] px-3 py-2 text-sm text-[var(--background)] disabled:opacity-40"
-            >
-              {t('Save draft and return')}
-            </button>
+            {!isWebWorkspace && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  const saved = await saveDraft()
+                  if (saved === null) return
+                  if (saved) returnToApp()
+                  else setLeaveFailed(true)
+                }}
+                className="rounded-lg bg-[var(--foreground)] px-3 py-2 text-sm text-[var(--background)] disabled:opacity-40"
+              >
+                {t('Save draft and return')}
+              </button>
+            )}
           </div>
           <button
             type="button"

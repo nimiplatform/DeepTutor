@@ -21,9 +21,14 @@ import { UiSettingsProvider } from "@/features/settings/store/UiSettingsProvider
 import { stageRegistryAction } from "@/lib/provider-registry";
 
 const mocks = vi.hoisted(() => ({
+  webWorkspace: false,
   fetch: vi.fn(),
   theme: vi.fn(),
   push: vi.fn(),
+}));
+vi.mock("@/lib/nimi/web-connection", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/nimi/web-connection")>(),
+  get isWebWorkspace() { return mocks.webWorkspace; },
 }));
 vi.mock("@/lib/api", () => ({
   apiUrl: (s: string) => s,
@@ -64,6 +69,7 @@ const reply = (value: unknown, ok = true) => ({
   json: async () => value,
 });
 beforeEach(() => {
+  mocks.webWorkspace = false;
   live = defaultCatalog();
   stored = null;
   mocks.push.mockReset();
@@ -250,6 +256,26 @@ it("stages language and appearance without changing browser preferences until Ap
   await act(() => settings.applyCatalog());
   expect(mocks.theme).toHaveBeenCalledWith("dark");
   expect(resources.ui.theme).toBe("dark");
+});
+
+it("applies and discards Web preferences without accessing the PC catalog draft", async () => {
+  mocks.webWorkspace = true;
+  mocks.fetch.mockClear();
+  render(<App page="" />);
+  await ready();
+  expect(settings.catalogEditable).toBe(false);
+  await act(() => settings.updateTheme("dark"));
+  expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
+  await act(() => settings.discardDraft());
+  expect(settings.theme).toBe("snow");
+  expect(writes("/api/settings/ui")).toHaveLength(0);
+  await act(() => settings.updateLanguage("zh"));
+  await act(() => settings.applyCatalog());
+  expect(resources.ui.language).toBe("zh");
+  expect(settings.draftState).toBe("clean");
+  const paths = mocks.fetch.mock.calls.map(([url]) => url);
+  expect(paths).not.toContain("/api/settings/draft");
+  expect(paths).not.toContain("/api/settings/apply");
 });
 
 it("removes pending state when an edit is reverted", async () => {

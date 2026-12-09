@@ -347,10 +347,13 @@ remote_access:
     - path: /api/settings/display
       methods: [GET]
       kind: http
-    - path: /api/settings/language
+    - path: /api/settings/nimi-speech-voice
       methods: [PUT]
       kind: http
-    - path: /api/settings/nimi-speech-voice
+    - path: /api/settings/page-customization
+      methods: [GET]
+      kind: http
+    - path: /api/settings/page-customization/:section
       methods: [PUT]
       kind: http
     - path: /api/settings/readiness
@@ -358,9 +361,6 @@ remote_access:
       kind: http
     - path: /api/settings/status
       methods: [GET]
-      kind: http
-    - path: /api/settings/theme
-      methods: [PUT]
       kind: http
     - path: /api/settings/ui
       methods: [GET, PUT]
