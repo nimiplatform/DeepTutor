@@ -129,7 +129,7 @@ export class DeepTutorBusinessAI {
         if (result.output.type !== 'text-embed') throw new Error('Unexpected embedding output.');
         emit('result', result.output);
       } else if (frame.operation.startsWith('media.')) {
-        emit('result', await this.media.request(frame.operation, frame.input, services, guard));
+        emit('result', await this.media.request(frame.operation, frame.input, services, guard, controller.signal));
       } else {
         throw new Error('Unsupported DeepTutor business operation.');
       }

@@ -6,9 +6,9 @@
   "license": "Apache-2.0",
   "description": "DeepTutor learning workspace for Nimi Desktop",
   "author": "DeepTutor contributors",
-  "packageManager": "pnpm@10.34.7",
+  "packageManager": "pnpm@10.34.9",
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.24.0 <25.0.0"
   },
   "scripts": {
     "dev:renderer": "node scripts/nimi-renderer.mjs",
@@ -33,9 +33,9 @@
     "dev:mobile": "nimi-app dev --platform mobile"
   },
   "dependencies": {
-    "@nimiplatform/app-shell": "^0.24.0-rc.32",
-    "@nimiplatform/kit": "^0.24.0-rc.32",
-    "@nimiplatform/sdk": "^0.24.0-rc.20",
+    "@nimiplatform/app-shell": "^0.25.0-rc.1",
+    "@nimiplatform/kit": "^0.25.0-rc.2",
+    "@nimiplatform/sdk": "^0.25.0-rc.1",
     "ai": "^6.0.85",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
@@ -47,13 +47,13 @@
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
-    "@nimiplatform/app-tools": "^0.16.0-rc.37",
+    "@nimiplatform/app-tools": "^0.16.0-rc.43",
     "@nimiplatform/nimi-coding": "0.7.1",
     "@tailwindcss/cli": "^4.3.3",
     "@types/node": "^24.13.3",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.2.1",
-    "electron": "^45.4.1",
+    "electron": "45.7.0",
     "esbuild": "^0.28.2",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.13",

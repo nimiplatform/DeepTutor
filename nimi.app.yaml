@@ -506,7 +506,6 @@ metadata:
             showcase_id: co-writer
       zh:
         tagline: 从一道题开始，读懂每一步
-        introduction_file: NIMI_APP.zh.md
         highlights:
           - id: steps
             title: 查看解题步骤

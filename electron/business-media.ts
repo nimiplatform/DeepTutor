@@ -50,7 +50,7 @@ export class DeepTutorBusinessMedia {
   private artifact: { key: string; bytes: Uint8Array; mimeType: string } | undefined;
   clear() { this.uploads.clear(); this.artifact = undefined; }
 
-  async request(operation: string, raw: unknown, services: NimiElectronAppBusinessServices, guard: () => void) {
+  async request(operation: string, raw: unknown, services: NimiElectronAppBusinessServices, guard: () => void, signal: AbortSignal) {
     if (operation === 'media.config') {
       object(raw, []);
       const byCapability = new Map<string, { capabilityContract: string; state: string; reasons: readonly string[] }>();
@@ -133,15 +133,19 @@ export class DeepTutorBusinessMedia {
         const upload = this.uploads.get(text(input.audioId));
         if (!upload || upload.offset !== upload.bytes.length || typeof p.timestamps !== 'boolean') throw new Error('Incomplete transcription input.');
         const mimeType = normalizeAudioUploadMime(text(p.mimeType));
-        const uploaded = await services.ai.artifacts.upload(
-          mimeType === 'audio/flac'
-            ? { bytes: upload.bytes, mimeType, audioPreparation: { profile: 'canonical-pcm-v1' } }
-            : { bytes: upload.bytes, mimeType },
-        );
+        const source = await services.ai.artifacts.uploadStream({ body: upload.bytes, mimeType, signal });
+        guard();
+        const uploaded = mimeType === 'audio/flac'
+          ? await services.ai.artifacts.upload({
+              source: { kind: 'artifact', artifactId: source.artifactId },
+              mimeType: 'audio/wav',
+              audioPreparation: { profile: 'canonical-pcm-v1' },
+            })
+          : source;
         guard();
         spec = {
           type: 'speech-transcribe',
-          mimeType: uploaded.mimeType || mimeType,
+          mimeType: uploaded.mimeType,
           language: text(p.language, true),
           timestamps: p.timestamps,
           prompt: '',

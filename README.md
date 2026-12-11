@@ -1,4 +1,4 @@
-The Nimi Desktop candidate **1.6.22** uses App Tools **0.16.0-rc.36**, SDK **0.24.0-rc.19**, Kit and its macOS arm64 native bridge **0.24.0-rc.31**, Nimi Coding **0.7.1**, and Electron **45**. For local desktop development, the workspace overrides resolve the SDK, Kit, native bridge, and App Tools from the shared `.nimi/local/pc-wave-tarballs/` directory in the Nimi checkout. The upstream UI version and the Nimi App package version are maintained independently.
+Desktop, Web and Android development use public Nimi packages from the checked-in pnpm lockfile. Install with pnpm 10.34.9 and Node 24.24.0 or newer in the 24.x line. The upstream UI version and the Nimi App package version are maintained independently.
 
 ## Bilingual storefront presentation (`1.6.20` native candidate) — 2026-11-21
 
