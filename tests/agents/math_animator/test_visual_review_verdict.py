@@ -10,7 +10,6 @@ from deeptutor.agents.math_animator.agents import visual_review_agent as module
 from deeptutor.agents.math_animator.agents.visual_review_agent import VisualReviewAgent
 from deeptutor.agents.math_animator.models import RenderResult
 from deeptutor.core.context import Attachment
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
 
 _VERDICT = '{"passed": true, "summary": "Visuals are clear.", "issues": []}'
 _FRAMES = 3
@@ -58,7 +57,7 @@ async def test_visual_review_reports_no_verdict_instead_of_a_pass(
     """An empty reply after the retry keeps the render but admits it went unviewed."""
     result, calls = await _review(_agent(), ["", ""], monkeypatch)
 
-    assert [entry["reasoning_effort"] for entry in calls] == [None, RETRY_REASONING_EFFORT]
+    assert [entry["reasoning_effort"] for entry in calls] == [None, None]
     assert result.reviewed_frames == 0, "the record must not claim frames it never reviewed"
     assert "skipped" in result.summary, "the report has to say why there is no verdict"
     # Rendering already succeeded, so an unanswered review must not discard it.
@@ -91,7 +90,7 @@ async def test_visual_review_retries_a_reasoning_only_reply(
         monkeypatch,
     )
 
-    assert [entry["reasoning_effort"] for entry in calls] == [None, RETRY_REASONING_EFFORT]
+    assert [entry["reasoning_effort"] for entry in calls] == [None, None]
     assert result.summary == "Visuals are clear."
     assert result.reviewed_frames == _FRAMES
 

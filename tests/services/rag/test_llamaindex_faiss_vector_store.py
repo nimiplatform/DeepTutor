@@ -21,6 +21,8 @@ from deeptutor.services.rag.pipelines.llamaindex import storage as storage_modul
 from deeptutor.services.rag.pipelines.llamaindex import vector_store
 from deeptutor.services.rag.pipelines.llamaindex.config import VectorIndexConfig
 
+pytestmark = pytest.mark.usefixtures("synthetic_index_config")
+
 faiss = pytest.importorskip("faiss")
 pytest.importorskip("llama_index.vector_stores.faiss")
 

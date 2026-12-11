@@ -12,7 +12,7 @@ test("the Windows worker loads FAISS before a background reader holds piped stdi
   // Use the real native library, not an embedding-service substitute. Loading
   // its OpenBLAS DLL after the Host reader blocks on stdin deadlocks on Windows.
   const source = `
-import deeptutor.nimi.worker
+import deeptutor.api.nimi_worker
 import json, sys, threading, time
 reading = threading.Event()
 def read_host():

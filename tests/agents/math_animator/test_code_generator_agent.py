@@ -9,7 +9,6 @@ from deeptutor.agents.math_animator.agents.code_generator_agent import (
     GeneratedCodeOutputError,
 )
 from deeptutor.agents.math_animator.models import ConceptAnalysis, SceneDesign
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
 
 
 def _agent(monkeypatch: pytest.MonkeyPatch, responses: list[str]) -> CodeGeneratorAgent:
@@ -89,7 +88,7 @@ async def test_code_generation_fails_clearly_after_structured_retries(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("retries", [2, 8])
-async def test_truncated_generation_grows_the_budget_and_asks_for_less_reasoning(
+async def test_truncated_generation_grows_the_budget_and_keeps_model_settings(
     monkeypatch: pytest.MonkeyPatch,
     retries: int,
 ) -> None:
@@ -132,10 +131,10 @@ async def test_truncated_generation_grows_the_budget_and_asks_for_less_reasoning
     # Each truncated attempt buys a larger budget, capped at twice the
     # configured one so the request stays inside the model's own output limit.
     assert [call["max_tokens"] for call in calls] == [8000, 12000, 16000]
-    assert [call["reasoning_effort"] for call in calls] == [
+    assert [call.get("reasoning_effort") for call in calls] == [
         None,
-        RETRY_REASONING_EFFORT,
-        RETRY_REASONING_EFFORT,
+        None,
+        None,
     ]
     assert "token limit" in str(calls[1]["user_prompt"])
     assert "token limit" not in str(calls[0]["user_prompt"])
@@ -149,7 +148,7 @@ async def test_truncated_generation_grows_the_budget_and_asks_for_less_reasoning
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage", ["generation", "repair"])
-async def test_truncated_reasoning_only_response_recovers_with_less_reasoning(
+async def test_truncated_reasoning_only_response_recovers_without_changing_reasoning(
     monkeypatch: pytest.MonkeyPatch,
     stage: str,
 ) -> None:
@@ -194,7 +193,7 @@ async def test_truncated_reasoning_only_response_recovers_with_less_reasoning(
         )
 
     assert generated.code == "from manim import Scene"
-    assert [call["reasoning_effort"] for call in calls] == [None, RETRY_REASONING_EFFORT]
+    assert [call.get("reasoning_effort") for call in calls] == [None, None]
     assert [call["max_tokens"] for call in calls] == [8000, 12000]
 
 
@@ -223,3 +222,43 @@ async def test_malformed_output_is_reported_as_malformed_not_as_a_budget_problem
     message = str(raised.value)
     assert "no usable JSON object" in message
     assert "output cap" not in message
+
+
+@pytest.mark.asyncio
+async def test_the_retry_keeps_thinking_configured_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Asking a thinking-off model for "low" would turn thinking on (#3133)."""
+    from deeptutor.services.llm.config import (
+        LLMConfig,
+        reset_scoped_llm_config,
+        set_scoped_llm_config,
+    )
+
+    agent = _agent(monkeypatch, [])
+    monkeypatch.setattr(agent, "get_max_tokens", lambda: 8000)
+    calls: list[dict[str, object]] = []
+
+    async def fake_provider(**kwargs) -> AsyncIterator[str]:
+        calls.append(kwargs)
+        if len(calls) == 1:
+            kwargs["outcome"].finish_reason = "length"
+            yield '{"code": "from manim'
+        else:
+            kwargs["outcome"].finish_reason = "stop"
+            yield '{"code":"from manim import Scene","rationale":"ok"}'
+
+    monkeypatch.setattr(agent, "stream_llm", fake_provider)
+    token = set_scoped_llm_config(
+        LLMConfig(model="deepseek-v4-pro", api_key="k", binding="deepseek", reasoning_effort="none")
+    )
+    try:
+        generated = await agent.generate(
+            user_input="Animate a proof",
+            output_mode="video",
+            analysis=ConceptAnalysis(),
+            design=SceneDesign(),
+        )
+    finally:
+        reset_scoped_llm_config(token)
+
+    assert generated.code == "from manim import Scene"
+    assert [call.get("reasoning_effort") for call in calls] == [None, None]

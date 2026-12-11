@@ -12,7 +12,6 @@ from deeptutor.agents.math_animator.agents.concept_analysis_agent import (
 from deeptutor.agents.math_animator.agents.concept_design_agent import ConceptDesignAgent
 from deeptutor.agents.math_animator.agents.summary_agent import SummaryAgent
 from deeptutor.agents.math_animator.models import ConceptAnalysis, RenderResult, SceneDesign
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
 
 
 @pytest.mark.asyncio
@@ -81,7 +80,7 @@ async def test_structured_manim_stage_retries_reasoning_only_response(
     assert getattr(result, expected[0]) == expected[1]
     assert [entry["reasoning_effort"] for entry in calls] == [
         None,
-        RETRY_REASONING_EFFORT,
+        None,
     ]
     assert calls[0]["trace_meta"]["call_id"] != calls[1]["trace_meta"]["call_id"]
     if stage == "analysis":

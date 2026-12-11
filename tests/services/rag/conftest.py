@@ -7,6 +7,8 @@ plugin), not from a test module — otherwise pytest raises
 
 from __future__ import annotations
 
+import pytest
+
 
 def pytest_addoption(parser):
     """Register the ``--pipeline`` CLI option used by the integration tests."""
@@ -16,3 +18,11 @@ def pytest_addoption(parser):
         default="llamaindex",
         help="Pipeline to test (e.g. llamaindex, all)",
     )
+
+@pytest.fixture
+def synthetic_index_config():
+    """Bind storage fixtures to their synthetic vectors instead of a live App index."""
+    from deeptutor.services.embedding.config import EmbeddingConfig, embedding_config_scope
+
+    with embedding_config_scope(EmbeddingConfig(binding="test", model="fixture", api_key="")):
+        yield

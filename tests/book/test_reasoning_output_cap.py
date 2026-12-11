@@ -39,7 +39,7 @@ async def test_ideation_retries_capped_json_with_a_repairable_title(
     proposal = await IdeationAgent().process(ideation_context=IdeationContext(user_intent="Math"))
 
     assert proposal.title == "Complete"
-    assert efforts == [None, "low"]
+    assert efforts == [None, None]
 
 
 @pytest.mark.asyncio
@@ -53,7 +53,7 @@ async def test_source_exploration_retries_capped_queries_before_summarising(
         effort = kwargs.get("reasoning_effort")
         calls.append((stage, effort))
         outcome = kwargs["outcome"]
-        if stage == "explore_queries" and effort is None:
+        if stage == "explore_queries" and len(calls) == 1:
             outcome.finish_reason = "length"
             yield '{"queries":["partial"],"unfinished":'
         elif stage == "explore_queries":
@@ -75,7 +75,7 @@ async def test_source_exploration_retries_capped_queries_before_summarising(
     assert report.summary == "Source summary"
     assert calls == [
         ("explore_queries", None),
-        ("explore_queries", "low"),
+        ("explore_queries", None),
         ("explore_summary", None),
     ]
 
@@ -112,7 +112,7 @@ async def test_spine_retries_capped_json_with_a_repairable_chapter(
     )
 
     assert [chapter["title"] for chapter in payload["chapters"]] == ["First", "Second"]
-    assert efforts == [None, "low"]
+    assert efforts == [None, None]
 
 
 @pytest.mark.asyncio
@@ -160,7 +160,7 @@ async def test_book_block_json_retries_capped_partial_list(
     )
 
     assert len(payload["events"]) == 2
-    assert efforts == [None, "low"]
+    assert efforts == [None, None]
 
 
 @pytest.mark.asyncio

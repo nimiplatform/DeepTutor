@@ -47,6 +47,29 @@ function lessonDownloadFilename(filename: string | undefined): string {
   return base.toLowerCase().endsWith(".html") ? base : `${base}.html`;
 }
 
+export function VideoLessonFrame({
+  src,
+  title,
+  className,
+}: {
+  src: string;
+  title: string;
+  className: string;
+}) {
+  return (
+    // Scripts are required for the lesson player. The sandbox isolates its origin.
+    <iframe
+      src={src}
+      title={title}
+      sandbox="allow-scripts"
+      allow="fullscreen"
+      allowFullScreen
+      loading="lazy"
+      className={className}
+    />
+  );
+}
+
 export default function VideoLessonViewer({
   result,
 }: {
@@ -212,13 +235,9 @@ export default function VideoLessonViewer({
 
       {/* The page runs model-written code: scripts yes, same-origin access no. */}
       {!needsTunnel ? (
-        <iframe
+        <VideoLessonFrame
           src={rawSrc}
           title={result.title || t("Video Lesson")}
-          sandbox="allow-scripts"
-          allow="fullscreen"
-          allowFullScreen
-          loading="lazy"
           className="aspect-video w-full rounded-xl border border-[var(--border)] bg-[#fdfcf9]"
         />
       ) : lessonHtml !== null && sandboxUrl ? (

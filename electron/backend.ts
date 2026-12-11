@@ -25,7 +25,7 @@ export class DeepTutorBackend {
     const executable = app.isPackaged
       ? path.join(process.resourcesPath, 'deeptutor-backend', process.platform === 'win32' ? 'deeptutor-backend.exe' : 'deeptutor-backend')
       : path.join(appRoot, '.venv', process.platform === 'win32' ? 'Scripts' : 'bin', process.platform === 'win32' ? 'python.exe' : 'python');
-    const args = app.isPackaged ? [] : ['-m', 'deeptutor.nimi.worker'];
+    const args = app.isPackaged ? [] : ['-m', 'deeptutor.api.nimi_worker'];
     this.child = spawn(executable, [...args, '--port', String(BACKEND_PORT)], {
       cwd: app.isPackaged ? dataRoot : appRoot,
       detached: true,

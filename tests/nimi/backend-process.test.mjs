@@ -17,7 +17,7 @@ test("the real Python worker serves only its Host's authenticated business reque
   const dataRoot = await mkdtemp(path.resolve(".nimi/local/后端验收-"));
   const frozenWorker = process.env.DEEPTUTOR_TEST_FROZEN_WORKER;
   const child = spawn(path.resolve(frozenWorker || pythonExecutable), [
-    ...(frozenWorker ? [] : ["-m", "deeptutor.nimi.worker"]), "--port", String(port),
+    ...(frozenWorker ? [] : ["-m", "deeptutor.api.nimi_worker"]), "--port", String(port),
   ], {
     // Match BackendProcess: Unix cleanup addresses the child-owned process group.
     detached: true, stdio: ["pipe", "pipe", "pipe"], windowsHide: true,

@@ -6,10 +6,17 @@ Callers retain their own definition of a usable business result.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
 
+from deeptutor.services.llm.config import (
+    LLMConfig,
+    reset_scoped_llm_config,
+    set_scoped_llm_config,
+)
 from deeptutor.services.llm.structured_retry import (
     json_payload_is_usable,
     json_with_reasoning_retry,
@@ -41,6 +48,27 @@ async def test_a_usable_first_answer_is_not_paid_for_twice() -> None:
 async def test_unusable_output_is_retried_with_unchanged_model_settings() -> None:
     run, efforts = _recorder("", '{"spine": [1]}')
     result = await json_with_reasoning_retry(run, expected_key="spine")
+    assert result == {"spine": [1]}
+    assert efforts == [None, None]
+
+
+@contextmanager
+def configured_effort(effort: str | None) -> Iterator[None]:
+    token = set_scoped_llm_config(
+        LLMConfig(model="text.generate", api_key="", binding="nimi", reasoning_effort=effort)
+    )
+    try:
+        yield
+    finally:
+        reset_scoped_llm_config(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("configured", ["none", "NONE", "minimal", "minimum", "high", None])
+async def test_structured_retry_preserves_the_selected_reasoning_effort(configured: str | None) -> None:
+    run, efforts = _recorder("", '{"spine": [1]}')
+    with configured_effort(configured):
+        result = await json_with_reasoning_retry(run, expected_key="spine")
     assert result == {"spine": [1]}
     assert efforts == [None, None]
 

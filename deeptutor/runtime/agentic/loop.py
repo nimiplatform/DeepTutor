@@ -37,9 +37,13 @@ from deeptutor.runtime.agentic.messages import (
     rejected_nimi_tool_results,
     with_transient_model_messages,
 )
-from deeptutor.runtime.agentic.tool_dispatch import DispatchOutcome
+from deeptutor.runtime.agentic.tool_dispatch import (
+    DispatchOutcome,
+    refuse_truncated_tool_calls,
+)
 from deeptutor.runtime.agentic.usage import UsageTracker
 from deeptutor.runtime.stream_bus import StreamBus
+from deeptutor.services.llm import finish_was_truncated
 
 
 @dataclass(frozen=True)
@@ -324,11 +328,25 @@ async def run_agentic_loop(
                 assistant_message_with_tool_calls(
                     step.text,
                     step.tool_calls,
-                    reasoning_content=step.reasoning_content or None,
+                    reasoning_content=step.reasoning_content,
                     thinking_blocks=list(step.thinking_blocks) or None,
                     nimi_state=step.nimi_state,
                 )
             )
+            if step.tool_calls and finish_was_truncated(step.finish_reason):
+                # A batch the provider cut off mid-arguments is never repaired
+                # and never dispatched. A round truncated after the TOOL label
+                # with zero parsed calls falls through to protocol repair: an
+                # empty tool-calls assistant message would be invalid history.
+                messages.extend(
+                    await refuse_truncated_tool_calls(
+                        tool_calls=step.tool_calls,
+                        stream=stream,
+                        source=source,
+                        stage=stage,
+                    )
+                )
+                continue
             outcome = await host.dispatch_tools(
                 iteration=iteration,
                 tool_calls=step.tool_calls,
@@ -361,7 +379,7 @@ async def run_agentic_loop(
                 messages.append(
                     assistant_message(
                         step.text,
-                        reasoning_content=step.reasoning_content or None,
+                        reasoning_content=step.reasoning_content,
                         thinking_blocks=list(step.thinking_blocks) or None,
                         nimi_state=step.nimi_state,
                     )
@@ -420,7 +438,10 @@ def _protocol_violation(
     """Classify a labeled-step result against the protocol; return a
     violation key (matching the host's repair-message vocabulary) or
     ``None`` if compliant."""
-    if step.finish_reason in {"length", "max_tokens", "max_output_tokens"}:
+    if finish_was_truncated(step.finish_reason):
+        if protocol.tool_label is not None and step.label == protocol.tool_label:
+            # A parsed batch needs one rejection per call to preserve the protocol history.
+            return None if step.tool_calls else "tool_without_calls"
         return "output_truncated"
     if step.label == LABEL_UNKNOWN:
         return "missing_label"
@@ -488,7 +509,7 @@ def _append_repair_messages(
         messages.append(
             assistant_message(
                 clipped,
-                reasoning_content=step.reasoning_content or None,
+                reasoning_content=step.reasoning_content,
                 thinking_blocks=list(step.thinking_blocks) or None,
                 nimi_state=step.nimi_state,
             )

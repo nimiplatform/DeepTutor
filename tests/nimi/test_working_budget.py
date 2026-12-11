@@ -43,9 +43,10 @@ def test_public_replay_is_counted_once_and_opaque_tokens_remain_unknown():
         output_token_limit=8000,
     )
     original = deepcopy(replay.messages)
-    a = build_nimi_working_budget(blocks=[], request=plain, budget=32768)
-    b = build_nimi_working_budget(blocks=[], request=replay, budget=32768)
-    assert a["input_tokens"] == b["input_tokens"]
+    # Keep one counter across both projections while the local tokenizer warms up.
+    a = build_nimi_working_budget(blocks=[], request=plain, budget=32768, counter=len)
+    b = build_nimi_working_budget(blocks=[], request=replay, budget=32768, counter=len)
+    assert a["input_tokens"] == b["input_tokens"] == len("Question") + len("Original output")
     assert b["tool_count"] == 0 and replay.messages == original
     state["output_items"].append(
         {
@@ -53,7 +54,7 @@ def test_public_replay_is_counted_once_and_opaque_tokens_remain_unknown():
             "carrier": {"kind": "opaque", "version": 1, "payload": [0, 255, 128] * 100},
         }
     )
-    c = build_nimi_working_budget(blocks=[], request=replay, budget=32768)
+    c = build_nimi_working_budget(blocks=[], request=replay, budget=32768, counter=len)
     assert c["input_tokens"] == b["input_tokens"]
     assert c["opaque_model_tokens"] is None and c["opaque_transport_bytes"] == 300
     assert c["transport_bytes"] > b["transport_bytes"]

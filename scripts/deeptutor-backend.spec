@@ -24,7 +24,7 @@ for py_file in sorted((root / "deeptutor").rglob("*.py")):
         namespace_modules.append(".".join(parts))
 
 analysis = Analysis(
-    [str(root / "deeptutor/nimi/worker.py")],
+    [str(root / "deeptutor/api/nimi_worker.py")],
     pathex=[str(root)],
     datas=collect_data_files("deeptutor") + dist_infos,
     # tiktoken discovers encoding constructors through a namespace package.

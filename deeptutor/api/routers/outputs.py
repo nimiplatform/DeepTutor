@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
 
+from deeptutor.api.desktop_files import (
+    browser_file_media_type,
+    desktop_file_headers,
+    desktop_file_request,
+)
 from deeptutor.api.routers.auth import require_auth
 from deeptutor.multi_user.context import get_current_user_or_none
 from deeptutor.multi_user.partner_access import visible_partners
@@ -80,11 +84,6 @@ def _resolve_partner_output(relative_path: str) -> Path | None:
     return matches[0] if matches else None
 
 
-def output_file_url(relative_path: str) -> str:
-    """Build the single-segment query URL for a public output artifact."""
-    return f"/files/outputs/file?path={quote(relative_path, safe='')}"
-
-
 def _validate_relative_output_path(relative_path: str) -> str:
     if not relative_path or "\x00" in relative_path or "\\" in relative_path:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Output not found")
@@ -96,7 +95,7 @@ def _validate_relative_output_path(relative_path: str) -> str:
     return relative_path
 
 
-def _serve_output(relative_path: str) -> FileResponse:
+def _serve_output(relative_path: str, request: Request) -> FileResponse:
     clean_path = _validate_relative_output_path(relative_path)
     try:
         path = _resolve_output(_request_path_service(), clean_path)
@@ -104,26 +103,29 @@ def _serve_output(relative_path: str) -> FileResponse:
         path = _resolve_partner_output(clean_path)
         if path is None:
             raise
+    headers = desktop_file_headers(path) if desktop_file_request(request) else {}
     if path.suffix.lower() == ".html" and "video_lesson" in path.parts:
-        return FileResponse(path, headers={"Content-Security-Policy": _SANDBOXED_PAGE_CSP})
-    return FileResponse(path)
+        headers["Content-Security-Policy"] = _SANDBOXED_PAGE_CSP
+    return FileResponse(path, media_type=browser_file_media_type(request, path.name), headers=headers)
 
 
 @router.get("/file", operation_id="read_output_by_query_get")
 @router.head("/file", operation_id="read_output_by_query_head")
 async def read_output_by_query(
+    request: Request,
     path: str = Query(..., min_length=1),
     _auth: TokenPayload | None = Depends(require_auth),
 ) -> FileResponse:
     """Serve one allowlisted artifact via query path (supports nested paths over single-segment tunnels)."""
-    return _serve_output(path)
+    return _serve_output(path, request)
 
 
 @router.get("/{output_path:path}", operation_id="read_output_get")
 @router.head("/{output_path:path}", operation_id="read_output_head")
 async def read_output(
     output_path: str,
+    request: Request,
     _auth: TokenPayload | None = Depends(require_auth),
 ) -> FileResponse:
     """Serve one allowlisted artifact from the authenticated user's reach."""
-    return _serve_output(output_path)
+    return _serve_output(output_path, request)

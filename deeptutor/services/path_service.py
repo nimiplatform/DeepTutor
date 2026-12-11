@@ -26,9 +26,15 @@ data/user/
 from pathlib import Path
 import shutil
 from typing import Literal, cast
+from urllib.parse import quote
 
 from deeptutor.runtime.home import PACKAGE_ROOT, get_runtime_data_root
 from deeptutor.utils.secret_files import ensure_private_directory, write_secret_text
+
+def output_file_url(relative_path: str) -> str:
+    """Build the single-segment query URL for a public output artifact."""
+    return f"/files/outputs/file?path={quote(relative_path, safe='')}"
+
 
 AgentModule = Literal[
     "solve",

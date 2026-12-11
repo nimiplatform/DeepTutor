@@ -25,8 +25,8 @@ problem:
 from __future__ import annotations
 
 import asyncio
-from collections import Counter
 import importlib.util
+from collections import Counter
 import logging
 from typing import Any, Literal
 
@@ -994,7 +994,8 @@ async def build_settings_readiness() -> dict[str, Any]:
                 from deeptutor.services.rag.preflight import engine_preflight
 
                 binding_state, embedding = binding_status(
-                    manager.config.get("knowledge_bases", {}).get(name, {})
+                    manager.config.get("knowledge_bases", {}).get(name, {}),
+                    kb_dir=manager.base_dir / name,
                 )
                 with embedding_config_scope(embedding) if embedding else nullcontext():
                     prerequisites_ready = binding_state not in {
@@ -1025,11 +1026,13 @@ async def build_settings_readiness() -> dict[str, Any]:
 
     visualizers = []
     if module_enabled("visualize"):
+        from deeptutor.services.manim_runtime import manim_runtime_issues
         from deeptutor.visualizers.registry import get_visualizer_registry
 
         visualizers = visualizer_rows(
             get_visualizer_registry().public_catalog(),
-            manim_available=module_enabled("renderer-manim") and _module_available("manim"),
+            manim_available=module_enabled("renderer-manim")
+            and not await asyncio.to_thread(manim_runtime_issues, include_tools=False),
         )
     rows.extend(visualizers)
     dependency_rows = {str(row["id"]): row for row in (*catalog_rows, *visualizers)}

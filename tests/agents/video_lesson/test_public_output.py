@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from deeptutor.services.path_service import PathService
+from deeptutor.services.path_service import PathService, output_file_url
 
 
 def test_only_the_lesson_page_is_public(tmp_path: Path) -> None:
@@ -51,7 +51,7 @@ def test_lesson_page_is_served_sandboxed(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert response.status_code == 200
     assert response.headers["content-security-policy"].startswith("sandbox allow-scripts")
 
-    query_response = client.get(outputs.output_file_url(rel))
+    query_response = client.get(output_file_url(rel))
     assert query_response.status_code == 200
     assert query_response.headers["content-security-policy"].startswith("sandbox allow-scripts")
     assert query_response.text == "<!doctype html><script>1</script>"

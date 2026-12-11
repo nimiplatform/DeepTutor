@@ -11,7 +11,6 @@ from deeptutor.modules.catalog import manifests
 from deeptutor.reading import ReadingStore
 from deeptutor.reading.extensions import ReadingContext, ReadingExtensionRegistry
 from deeptutor.reading.quiz import ReadingQuizExtension
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
 from deeptutor.services.path_service import PathService
 
 
@@ -44,6 +43,17 @@ def _model_response(evidence: str = "verified phrase supports the answer") -> st
             * 3
         }
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("evidence", ["--------", "1234\n5678"])
+async def test_quiz_rejects_evidence_that_normalizes_to_empty(monkeypatch, evidence):
+    async def complete(**_kwargs):
+        return _model_response(evidence)
+
+    monkeypatch.setattr("deeptutor.reading.quiz.complete", complete)
+    with pytest.raises(ValueError, match="evidence must come from"):
+        await ReadingQuizExtension().run_action("start", _context())
 
 
 @pytest.mark.asyncio
@@ -90,7 +100,7 @@ async def test_quiz_retries_an_empty_model_answer_with_lower_reasoning(monkeypat
     assert len(result.payload["questions"]) == 3
     assert [call["reasoning_effort"] for call in calls] == [
         None,
-        RETRY_REASONING_EFFORT,
+        None,
     ]
     assert calls[0]["prompt"] == calls[1]["prompt"]
 

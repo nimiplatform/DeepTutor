@@ -11,7 +11,6 @@ from deeptutor.modules.catalog import manifests
 from deeptutor.reading import ReadingStore
 from deeptutor.reading.extensions import ReadingContext, ReadingExtensionRegistry
 from deeptutor.reading.vocabulary import VocabularyExtension
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
 from deeptutor.services.path_service import PathService
 
 
@@ -81,7 +80,7 @@ async def test_vocabulary_retries_an_empty_model_answer_with_lower_reasoning(mon
     assert result.payload["terms"][0]["term"] == "verified"
     assert [call["reasoning_effort"] for call in calls] == [
         None,
-        RETRY_REASONING_EFFORT,
+        None,
     ]
     assert calls[0]["prompt"] == calls[1]["prompt"]
 
