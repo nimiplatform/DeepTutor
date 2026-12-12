@@ -103,7 +103,6 @@ const APP_VERSION = (() => {
 })();
 
 const nextConfig = {
-  agentRules: false,
   // Keep the production build used by `deeptutor start` separate from the
   // `.next` development cache used by the explicit `deeptutor start --dev`.
   // Without separate directories either command can invalidate the other
