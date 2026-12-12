@@ -1,6 +1,6 @@
 "use client";
 import { useTranslation } from "react-i18next";
-import { NimiModelSettings } from "@/components/settings/NimiModelSettings";
+import { ModelsWorkspace } from "@/components/settings/ModelsWorkspace";
 import { SettingsPageHeader } from "@/components/settings/shared";
 export default function ImageSettingsPage() {
   const { t } = useTranslation();
@@ -9,10 +9,10 @@ export default function ImageSettingsPage() {
       <SettingsPageHeader
         title={t("Multimodal generation")}
         description={t(
-          "Choose the Nimi image model used by the chat image-generation tool.",
+          "Manage image and video generation models using saved providers.",
         )}
       />
-      <NimiModelSettings capability="image.generate" />
+      <ModelsWorkspace page="multimodal" initialService="imagegen" />
     </div>
   );
 }

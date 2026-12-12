@@ -34,7 +34,7 @@ def asset_dir(owner_id: str) -> Path:
     path = owner_secrets_dir(owner_id)
     for part in _SECRETS_SUBDIR:
         path = path / part
-        path.mkdir(parents=True, exist_ok=True)
+        path.mkdir(mode=stat.S_IRWXU, parents=True, exist_ok=True)
         os.chmod(path, stat.S_IRWXU)
     return path
 
@@ -45,7 +45,7 @@ def account_path(owner_id: str) -> Path:
 
 def pending_dir(owner_id: str) -> Path:
     path = asset_dir(owner_id) / "pending"
-    path.mkdir(parents=True, exist_ok=True)
+    path.mkdir(mode=stat.S_IRWXU, parents=True, exist_ok=True)
     os.chmod(path, stat.S_IRWXU)
     return path
 

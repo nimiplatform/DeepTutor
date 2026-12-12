@@ -1,5 +1,6 @@
 "use client";
 
+import { isNimiApp } from "@/lib/nimi/carrier";
 import { scrollToSettingsElement } from "@/features/settings/navigation/settings-scroll";
 import Tooltip from "@/shared/ui/Tooltip";
 import { stageRegistryAction, type RegistryEdit } from "@/lib/provider-registry";
@@ -71,7 +72,10 @@ export function ProvidersWorkspace() {
     mutateCatalog((next) => stageRegistryAction(next, edit));
     return true;
   };
-  const sources = providerRegistry(draft);
+  const services: ServiceName[] = isNimiApp ? ["search"] : PROVIDER_SERVICES;
+  const sources = providerRegistry(draft).filter(
+    (source) => !isNimiApp || providerServiceSupport(source, "search", connectionTargets, providers).enabled,
+  );
   const editorRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<string | null>(null);
   // Below xl the detail pane sits under the rail, so anything that changes what
@@ -116,11 +120,11 @@ export function ProvidersWorkspace() {
   }, [sources.length]);
   const options = [
     ...new Map(
-      REGISTRY_SERVICES.flatMap((service) => (providers[service] ?? [])
+      (isNimiApp ? services : REGISTRY_SERVICES).flatMap((service) => (providers[service] ?? [])
         .filter(p => p.value !== "none" && p.status !== "deprecated")
         .map(option => [option.value, { ...option, service }] as const)).reverse(),
     ).values(),
-  ].map(option => ({ ...option, services: PROVIDER_SERVICES.filter(service =>
+  ].map(option => ({ ...option, services: services.filter(service =>
     providers[service]?.some(p => p.value === option.value && p.status !== "deprecated") ||
     Boolean(connectionTargets.find(target => target.provider === option.value)?.services[service]))
   })).sort((a, b) => a.label.localeCompare(b.label));
@@ -188,7 +192,7 @@ export function ProvidersWorkspace() {
   const filtered = sources.filter((p) =>
     `${formatConfiguredProviderName(p.provider, p.name, uiLanguage)} ${optionLabel(p.provider)} ${p.provider}`.toLowerCase().includes(query.toLowerCase()),
   );
-  const hints = source ? PROVIDER_SERVICES.filter(service => providerServiceSupport(source, service, connectionTargets, providers).enabled)
+  const hints = source ? services.filter(service => providerServiceSupport(source, service, connectionTargets, providers).enabled)
     .map(service => ["tts", "stt"].includes(service) ? "voice" : ["imagegen", "videogen"].includes(service) ? "generation" : service) : [];
   if (adding)
     return (
@@ -267,7 +271,7 @@ export function ProvidersWorkspace() {
                     {!savedIds.has(p.id) && ` · ${t("Not saved")}`}
                   </span>
                   <span className="mt-2 flex flex-wrap gap-1 pl-6">
-                    {PROVIDER_SERVICES.filter(service => providerServiceSupport(p, service, connectionTargets, providers).enabled).map(service => <span key={service} className="rounded bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)]">{t(SERVICE_TITLES[service])}</span>)}
+                    {services.filter(service => providerServiceSupport(p, service, connectionTargets, providers).enabled).map(service => <span key={service} className="rounded bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)]">{t(SERVICE_TITLES[service])}</span>)}
                   </span>
                 </button>
               );
@@ -412,7 +416,7 @@ export function ProvidersWorkspace() {
                           </p>
                         </div>
                       )}
-                      {providerServiceSupport(source, "llm", connectionTargets, providers).enabled && option?.api_formats?.length !== 0 && (
+                      {!isNimiApp && providerServiceSupport(source, "llm", connectionTargets, providers).enabled && option?.api_formats?.length !== 0 && (
                         <ProviderProtocol value={apiFormat} formats={option?.api_formats} onChange={value => change("api_format", value)} />
                       )}
                       <ProviderServices key={source.id} source={source} onChange={value => change("service_overrides", value)} />
@@ -489,7 +493,7 @@ export function ProvidersWorkspace() {
                         ["search", "Search"],
                         ["voice", "Voice"],
                         ["multimodal", "Multimodal generation"],
-                      ].filter(([path]) => PROVIDER_SERVICES.some(service =>
+                      ].filter(([path]) => services.some(service =>
                         (path === "voice" ? service === "tts" || service === "stt" : path === "multimodal" ? service === "imagegen" || service === "videogen" : service === path) &&
                         providerServiceSupport(source, service, connectionTargets, providers).enabled
                       )).map(([path, label]) => (

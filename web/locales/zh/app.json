@@ -6962,5 +6962,8 @@
   "Edit materials": "编辑资料",
   "Changes apply from the next turn. Modules and progress are unchanged.": "修改从下一轮开始生效，已有模块和学习进度不受影响。",
   "Some attached materials are no longer available and will be removed when you save:": "以下已挂资料当前不可用，保存后将被移除：",
-  "Loading video lesson": "正在加载视频课程"
+  "Loading video lesson": "正在加载视频课程",
+  "Search and voice": "搜索与朗读",
+  "Indexing uses your current embedding model. Re-index if you change it.": "将使用当前嵌入模型建立索引。更换模型后请重新索引。",
+  "Check the embedding model using the Nimi button on the side.": "请用侧边的 Nimi 按钮检查嵌入模型。"
 }

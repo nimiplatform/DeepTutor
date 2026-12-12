@@ -19,6 +19,8 @@ import math
 import re
 import shutil
 
+from deeptutor.nimi import is_nimi_worker
+
 logger = logging.getLogger(__name__)
 
 FPS = 30
@@ -64,29 +66,63 @@ def estimate(text: str, language: str) -> Clip:
 
 
 async def speak(text: str, voice: str) -> Clip:
-    raise RuntimeError(f"Configure speech models in Nimi App AIConfig (requested voice {voice}).")
+    if is_nimi_worker():
+        raise RuntimeError(f"Use the Nimi button on the side to check the model for voice {voice}.")
+
+    import edge_tts
+
+    audio = bytearray()
+    captions: list[tuple[int, str]] = []
+    async for chunk in edge_tts.Communicate(text, voice).stream():
+        if chunk["type"] == "audio":
+            audio += chunk["data"]
+        elif chunk["type"] == "SentenceBoundary":
+            captions.append((round(chunk["offset"] / _TICKS_PER_SECOND * FPS), chunk["text"]))
+    if not audio:
+        raise RuntimeError("edge-tts returned no audio")
+    frames = math.ceil(len(audio) / _MP3_BYTES_PER_SECOND * FPS)
+    return Clip(text, frames, captions or [(0, text)], bytes(audio))
 
 
 def _configured_voice(language: str) -> str | None:
-    _ = language
-    try:
-        from deeptutor.services.settings.interface_settings import get_ui_settings
+    """The Edge voice chosen in Settings > Text-to-Speech, when it speaks this language."""
+    if is_nimi_worker():
+        _ = language
+        try:
+            from deeptutor.services.settings.interface_settings import get_ui_settings
 
-        voice = str(get_ui_settings().get("nimi_speech_voice") or "").strip()
-        return voice or None
+            voice = str(get_ui_settings().get("nimi_speech_voice") or "").strip()
+            return voice or None
+        except Exception:
+            return None
+
+    try:
+        from deeptutor.services.config.provider_runtime import resolve_tts_runtime_config
+
+        config = resolve_tts_runtime_config()
     except Exception:
         return None
+    voice = getattr(config, "voice", "") or ""
+    if getattr(config, "provider_name", "") != "edge" or not voice:
+        return None
+    # Compare against the lesson's own language, not ``_lang``: that collapses
+    # every non-Chinese language to "en", so a French lesson would reject a
+    # configured ``fr-FR`` voice and accept an ``en-US`` one instead.
+    base = (language or "").strip().lower().replace("_", "-").split("-", 1)[0]
+    return voice if base and voice.lower().startswith(f"{base}-") else None
 
 
-async def _nimi_tts_ready() -> bool:
+def _settings_provider() -> str | None:
+    """The Settings TTS provider when it is configured and is not Edge (``speak`` covers Edge)."""
     if not shutil.which("ffmpeg"):
-        return False
+        return None
     try:
-        from deeptutor.nimi.media import ready_capabilities
+        from deeptutor.services.config.provider_runtime import resolve_tts_runtime_config
 
-        return "audio.synthesize" in await ready_capabilities()
+        provider = getattr(resolve_tts_runtime_config(), "provider_name", "") or ""
     except Exception:
-        return False
+        return None
+    return provider if provider and provider != "edge" else None
 
 
 async def _ffmpeg(args: list[str], data: bytes) -> bytes:
@@ -111,8 +147,19 @@ async def _ffmpeg(args: list[str], data: bytes) -> bytes:
     return out
 
 
+async def _nimi_tts_ready() -> bool:
+    if not shutil.which("ffmpeg"):
+        return False
+    try:
+        from deeptutor.nimi.media import ready_capabilities
+
+        return "audio.synthesize" in await ready_capabilities()
+    except Exception:
+        return False
+
+
 async def speak_with_settings(text: str, *, voice: str | None = None) -> Clip:
-    """Speak ``text`` with the Nimi TTS selection, one request per sentence."""
+    """Speak ``text`` with the selected voice, one request per sentence."""
     from deeptutor.services.voice import synthesize_speech
     from deeptutor.services.voice.audio import _parse_pcm_content_type
 
@@ -172,23 +219,36 @@ async def speak_with_settings(text: str, *, voice: str | None = None) -> Clip:
 async def narrate(
     lines: list[NarrationLine], language: str, cache: dict[str, Clip] | None = None
 ) -> dict[str, Clip]:
-    """Record every line through Nimi TTS when ready; ``cache`` keeps clips across retries."""
+    """Record every line; ``cache`` keeps clips across retries of the same lesson."""
     cache = {} if cache is None else cache
-    voice = _configured_voice(language)
-    tts_ready = await _nimi_tts_ready()
+    if is_nimi_worker():
+        voiced = False
+        voice = _configured_voice(language)
+        provider = "nimi" if await _nimi_tts_ready() else None
+    else:
+        voiced = importlib.util.find_spec("edge_tts") is not None
+        voice = _configured_voice(language) or VOICES[_lang(language)]
+        provider = _settings_provider()
     gate = asyncio.Semaphore(_PARALLEL)
 
     async def one(text: str) -> Clip:
         if text not in cache:
             clip = None
-            if tts_ready:
+            if provider:
                 async with gate:
                     try:
                         clip = await asyncio.wait_for(
-                            speak_with_settings(text, voice=voice), SPEAK_TIMEOUT_S * 2
+                            speak_with_settings(text, voice=voice) if is_nimi_worker() else speak_with_settings(text),
+                            SPEAK_TIMEOUT_S * 2,
                         )
-                    except Exception as exc:  # best effort; captions remain
-                        logger.warning("video lesson narration via Nimi failed: %s", exc)
+                    except Exception as exc:  # fall back to Edge for this line
+                        logger.warning("video lesson narration via %s failed: %s", provider, exc)
+            if clip is None and voiced:
+                async with gate:
+                    try:
+                        clip = await asyncio.wait_for(speak(text, voice), SPEAK_TIMEOUT_S)
+                    except Exception as exc:  # the service is best effort; captions remain
+                        logger.warning("video lesson narration failed: %s", exc)
             cache[text] = clip or estimate(text, language)
         return cache[text]
 

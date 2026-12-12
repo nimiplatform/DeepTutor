@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 import httpx
 
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.reading.catalog_models import (
     IngestionStatus,
     MaterialRecord,
@@ -516,7 +517,9 @@ class ReadingIngestionService:
             )
         display_name = manifest.filename
         stem = Path(display_name).stem
-        missing = await _probe_stt_configuration() if self._probes_stt else ""
+        missing = ""
+        if self._probes_stt:
+            missing = await _probe_nimi_stt() if is_nimi_worker() else _probe_stt_configuration()
         if missing:
             # Check before spending ffmpeg on a file that cannot be transcribed,
             # and say which setting is missing rather than reporting a generic
@@ -534,8 +537,8 @@ class ReadingIngestionService:
             for index, (start, end, audio) in enumerate(chunks, start=1):
                 spoken = await self._transcriber(
                     audio,
-                    filename=f"{stem}-{index:04d}.wav",
-                    content_type="audio/wav",
+                    filename=f"{stem}-{index:04d}." + ("wav" if is_nimi_worker() else "mp3"),
+                    content_type="audio/wav" if is_nimi_worker() else "audio/mpeg",
                     language=language,
                 )
                 cues.extend(_rebase_cues(spoken, start, end))
@@ -960,7 +963,7 @@ def _preferred_bilibili_subtitle(
     return min(candidates, key=score)
 
 
-async def _probe_stt_configuration() -> str:
+def _probe_stt_configuration() -> str:
     """Why speech-to-text cannot run, or "" when it can.
 
     Asked before ffmpeg touches the file: without a provider the work is
@@ -968,12 +971,22 @@ async def _probe_stt_configuration() -> str:
     something the user can act on, unlike a generic transcription failure.
     """
     try:
-        from deeptutor.nimi.media import ready_capabilities
+        from deeptutor.services.config.provider_runtime import resolve_stt_runtime_config
 
-        if "audio.transcribe" not in await ready_capabilities():
-            return "Choose a speech-to-text model in Nimi models."
+        resolve_stt_runtime_config()
     except Exception as exc:
         return str(exc) or "No speech-to-text model is configured."
+    return ""
+
+
+async def _probe_nimi_stt() -> str:
+    from deeptutor.nimi.media import ready_capabilities
+
+    try:
+        if "audio.transcribe" not in await ready_capabilities():
+            return "Use the Nimi button on the side to choose a transcription model."
+    except Exception as exc:
+        return str(exc) or "Could not check transcription availability."
     return ""
 
 
@@ -984,7 +997,10 @@ async def _chunk_media_audio(path: Path) -> list[tuple[float, float, bytes]]:
     def run() -> list[tuple[float, float, bytes]]:
         tmp_dir = Path(tempfile.mkdtemp(prefix="dt-reading-audio-"))
         try:
-            pattern = tmp_dir / "chunk-%04d.wav"
+            suffix, rate, codec = (
+                ("wav", "24000", "pcm_s16le") if is_nimi_worker() else ("mp3", "16000", "libmp3lame")
+            )
+            pattern = tmp_dir / f"chunk-%04d.{suffix}"
             listing = tmp_dir / "segments.csv"
             command = [
                 "ffmpeg",
@@ -998,7 +1014,7 @@ async def _chunk_media_audio(path: Path) -> list[tuple[float, float, bytes]]:
                 "-ac",
                 "1",
                 "-ar",
-                "24000",
+                rate,
                 "-f",
                 "segment",
                 "-segment_time",
@@ -1011,7 +1027,7 @@ async def _chunk_media_audio(path: Path) -> list[tuple[float, float, bytes]]:
                 "-segment_list_type",
                 "csv",
                 "-c:a",
-                "pcm_s16le",
+                codec,
                 str(pattern),
             ]
             completed = subprocess.run(
@@ -1021,7 +1037,7 @@ async def _chunk_media_audio(path: Path) -> list[tuple[float, float, bytes]]:
                 raise ReadingError(completed.stderr.strip() or "ffmpeg could not read this media")
             spans = _segment_list_spans(listing)
             chunks: list[tuple[float, float, bytes]] = []
-            for index, chunk in enumerate(sorted(tmp_dir.glob("chunk-*.wav"))):
+            for index, chunk in enumerate(sorted(tmp_dir.glob(f"chunk-*.{suffix}"))):
                 if not chunk.stat().st_size:
                     continue
                 start, end = spans.get(

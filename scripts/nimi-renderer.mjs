@@ -17,6 +17,7 @@ const child = spawn(process.platform === 'win32' ? 'corepack.cmd' : 'corepack', 
   windowsHide: true,
   env: {
     ...childEnvironment(),
+    NIMI_DEEPTUTOR_CARRIER: "desktop",
     DEEPTUTOR_API_BASE_URL: BACKEND_ORIGIN,
     BACKEND_PORT: String(BACKEND_PORT),
     NEXT_PUBLIC_API_BASE: origin.origin,

@@ -298,9 +298,13 @@ def _restore_process_env():
     """
     before = dict(os.environ)
     yield
-    if os.environ != before:
-        os.environ.clear()
-        os.environ.update(before)
+    # Unsetting and recreating unchanged variables loses empty values in
+    # Windows child processes, including indexed Git configuration.
+    for key in os.environ.keys() - before.keys():
+        del os.environ[key]
+    for key, value in before.items():
+        if os.environ.get(key) != value:
+            os.environ[key] = value
 
 
 @pytest.fixture(autouse=True)
@@ -309,3 +313,12 @@ def _isolate_usage_ledger(monkeypatch, tmp_path):
     from deeptutor.services.llm import usage_ledger
 
     monkeypatch.setattr(usage_ledger, "ledger_path", lambda: tmp_path / "usage.sqlite3")
+
+
+@pytest.fixture
+def nimi_worker(monkeypatch):
+    """Enter the supervised service profile and restore this process after the test."""
+    from deeptutor import nimi
+
+    monkeypatch.setattr(nimi, "_worker", False)
+    nimi.enable_worker_mode()

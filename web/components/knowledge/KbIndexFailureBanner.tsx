@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { getNimiShell } from "@nimiplatform/app-shell";
+import { isNimiApp } from "@/lib/nimi/carrier";
 import { AlertTriangle, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -34,7 +36,20 @@ export default function KbIndexFailureBanner({
         </span>
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {failure.requiresModelChange && (
+        {failure.requiresModelChange && (isNimiApp ? (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 text-xs underline"
+            onClick={() => {
+              const shell = getNimiShell();
+              if (failure.settingsHref === "/settings#embedding") shell?.openModelDrawer("embed");
+              else shell?.openModelDrawer("main");
+            }}
+          >
+            <Settings className="h-3 w-3" />
+            {t("Open model settings")}
+          </button>
+        ) : (
           <Link
             href={failure.settingsHref || "/settings#models"}
             className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-red-100 px-2 py-1 text-[11.5px] font-medium text-red-800 transition-colors hover:bg-red-200 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200"
@@ -42,7 +57,7 @@ export default function KbIndexFailureBanner({
             <Settings className="h-3 w-3" />
             {t("Open model settings")}
           </Link>
-        )}
+        ))}
         {action}
       </div>
     </div>

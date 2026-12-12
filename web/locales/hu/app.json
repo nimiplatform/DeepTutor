@@ -6962,5 +6962,8 @@
   "mediaTask.status.canceled": "Megszakítva",
   "mediaTask.status.timeout": "Időtúllépés",
   "mediaTask.status.failed": "Sikertelen",
-  "Loading video lesson": "Videólecke betöltése"
+  "Loading video lesson": "Videólecke betöltése",
+  "Search and voice": "Keresés és felolvasás",
+  "Indexing uses your current embedding model. Re-index if you change it.": "Az index az aktuális beágyazási modellt használja. Modellváltás után indexelje újra az anyagot.",
+  "Check the embedding model using the Nimi button on the side.": "Az oldalsó Nimi gombbal ellenőrizze a beágyazási modellt."
 }

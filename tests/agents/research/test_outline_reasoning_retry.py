@@ -23,6 +23,7 @@ async def _outline_stream(payload: str):
     )
 
 
+@pytest.mark.usefixtures("nimi_worker")
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("binding", "model", "effort"),

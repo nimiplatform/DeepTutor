@@ -24,6 +24,16 @@ _last_fsync_warning_at: float | None = None
 _fsync_warning_lock = threading.Lock()
 
 
+def windows_io_path(path: Path) -> Path:
+    """Use extended paths for Win32 file operations, keeping logical workspace paths intact."""
+    if os.name != "nt":
+        return path
+    absolute = os.path.abspath(path)
+    if absolute.startswith("\\\\?\\"):
+        return Path(absolute)
+    return Path("\\\\?\\UNC\\" + absolute[2:] if absolute.startswith("\\\\") else "\\\\?\\" + absolute)
+
+
 def _sync_to_disk(handle: Any, path: Path) -> None:
     """fsync *handle*, surfacing a failure as a rate-limited warning."""
     global _last_fsync_warning_at

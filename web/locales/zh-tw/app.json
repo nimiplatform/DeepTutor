@@ -6962,5 +6962,8 @@
   "Nimi models": "Nimi 模型",
   "Models for learning": "學習使用的 AI 模型",
   "Learning tasks share this App configuration. Re-index your materials after changing the embedding model.": "學習工作共用此應用程式的設定。更換嵌入模型後，請重新建立資料索引。",
-  "Loading video lesson": "正在載入影片課程"
+  "Loading video lesson": "正在載入影片課程",
+  "Search and voice": "搜尋與朗讀",
+  "Indexing uses your current embedding model. Re-index if you change it.": "使用目前的嵌入模型建立索引。更換模型後請重建索引。",
+  "Check the embedding model using the Nimi button on the side.": "請用側邊的 Nimi 按鈕檢查嵌入模型。"
 }

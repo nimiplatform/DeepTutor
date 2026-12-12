@@ -1,6 +1,7 @@
 "use client";
 import { useTranslation } from "react-i18next";
-import { NimiModelSettings } from "@/components/settings/NimiModelSettings";
+import { ModelsWorkspace } from "@/components/settings/ModelsWorkspace";
+import { ModelSectionGuideBanner } from "@/components/settings/ModelSectionGuideBanner";
 import { SettingsPageHeader } from "@/components/settings/shared";
 export default function EmbeddingSettingsPage() {
   const { t } = useTranslation();
@@ -12,7 +13,8 @@ export default function EmbeddingSettingsPage() {
           "Manage embedding models for retrieval and knowledge bases.",
         )}
       />
-      <NimiModelSettings capability="text.embed" />
+      <ModelSectionGuideBanner kind="embedding" />
+      <ModelsWorkspace page="embedding" />
     </div>
   );
 }

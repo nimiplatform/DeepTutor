@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import aclosing
 import base64
+from contextlib import aclosing
 import json
 from typing import Any
 
@@ -193,7 +193,7 @@ class NimiLLMProvider(LLMProvider):
         **kwargs,
     ):
         if model not in {None, "text.generate"}:
-            raise LLMConfigError("Choose the text model in Nimi App AIConfig.")
+            raise LLMConfigError("Use the Nimi button on the side to choose a text model.")
         if reasoning_effort is not None:
             raise LLMConfigError(
                 "Independent reasoning effort is not exposed by this Nimi text binding."

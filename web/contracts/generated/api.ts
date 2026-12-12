@@ -8977,7 +8977,14 @@ export interface paths {
     };
     readonly get?: never;
     readonly put?: never;
-    /** Fetch Models From Provider */
+    /**
+     * Fetch Models From Provider
+     * @description List selectable model IDs using the provider's own authentication.
+     *
+     *     Thin HTTP surface over ``factory.fetch_models`` so the settings UI can
+     *     populate a model picker. Copilot uses the caller's owner-private CLI login,
+     *     not the profile's API key or base URL.
+     */
     readonly post: operations["fetch_models_from_provider_api_settings_fetch_models_post"];
     readonly delete?: never;
     readonly options?: never;

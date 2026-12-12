@@ -12,6 +12,7 @@ from typing import Any, Awaitable, Callable
 from deeptutor.agents.base_agent import BaseAgent
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.core.trace import build_trace_metadata, merge_trace_metadata, new_call_id
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.llm.context_window import (
     coerce_positive_int,
@@ -510,7 +511,8 @@ class ContextBuilder:
                 tokens += count_tokens(f"{content}\n{clarification}" if clarification else content)
                 tokens += _provider_response_state_tokens(item)
             if (
-                not selected
+                is_nimi_worker()
+                and not selected
                 and tokens > recent_budget
                 and any(item.get("role") == "assistant" for item in group)
             ):

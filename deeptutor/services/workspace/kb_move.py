@@ -19,7 +19,7 @@ import uuid
 from deeptutor.knowledge.kb_types import MARGINNOTE4_KB_TYPE, is_connected_kb
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.services.config.catalog_lock import catalog_lock
-from deeptutor.services.file_io import atomic_write_json
+from deeptutor.services.file_io import atomic_write_json, windows_io_path
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.rag.factory import has_ready_provider_index
 from deeptutor.services.workspace.activity import data_activity
@@ -244,14 +244,15 @@ def _rebase_llamaindex_paths(
     """
     copied_images: dict[str, str] = {}
     source_prefix = str(source) + os.sep
+    io_prefix = str(windows_io_path(source)) + os.sep
     cache_root = source_cache_root.resolve()
 
     def rewrite_path(value: str, key: str) -> str:
-        if value.startswith(source_prefix):
-            relative = Path(value).relative_to(source)
+        if value.startswith((source_prefix, io_prefix)):
+            relative = windows_io_path(Path(value)).relative_to(windows_io_path(source))
             if not (stage / relative).is_file():
                 raise WorkspaceError(f"Indexed source is missing: {relative}")
-            return str(target / relative)
+            return str(windows_io_path(target / relative) if key == "image_path" else target / relative)
         if key != "image_path" or not Path(value).is_absolute():
             return value
         if value in copied_images:
@@ -274,7 +275,7 @@ def _rebase_llamaindex_paths(
         digest = hashlib.sha256(value.encode("utf-8")).hexdigest()
         asset = Path(".index_assets") / digest / image.name
         _snapshot(image, stage / asset.parent)
-        copied_images[value] = str(target / asset)
+        copied_images[value] = str(windows_io_path(target / asset))
         return copied_images[value]
 
     def rewrite(value: object, key: str = "") -> tuple[object, bool]:
@@ -354,7 +355,7 @@ def move_kb(source_id: str, target_workspace_id: str) -> dict:
         }
         if not plan["source_workspace_id"]:
             old_ids.add(_legacy_account_id(name))
-        stage = target_root / f".kb-move-{uuid.uuid4().hex}"
+        stage = windows_io_path(target_root / f".kb-move-{uuid.uuid4().hex}")
         published = False
         source_hidden = None
         from deeptutor.services.workspace import get_content_workspace_service

@@ -1,5 +1,6 @@
 "use client";
 
+import { isNimiApp } from "@/lib/nimi/carrier";
 import {
   createContext,
   useCallback,
@@ -155,7 +156,7 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
             </div>
           </PageChromeProvider>
         </main>
-        <ModelGoPromoCard />
+        {!isNimiApp && <ModelGoPromoCard />}
       </div>
     </SidebarDrawerContext.Provider>
   );

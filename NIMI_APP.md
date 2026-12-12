@@ -4,7 +4,7 @@ Work through a problem, ask a question about a reading, or turn a useful answer 
 
 ## Start a study session
 
-Open DeepTutor on your PC and choose a text model in **Nimi models**. You can apply the models currently selected on this device or choose another available local or cloud model. Ask a question in **Chat**. Open the conversation later from the sidebar, or save the explanation in a notebook.
+Use the **Nimi** button on the side to choose a text model. Ask a question in **Chat**. Open the conversation later from the sidebar, or save the explanation in a notebook.
 
 To ask questions about a document, choose an embedding model, add the document to a knowledge base and finish indexing it. Re-index your materials if you change the embedding model. Speech, image and video tasks each need a model for that feature.
 
@@ -18,4 +18,4 @@ The browser uses the PC workspace for learning tasks. You can edit an unsent que
 
 Local model routes process prompts on your device. With a cloud route, the configured provider receives the question and any excerpts or files needed for that task. Search services and tools such as video rendering may require additional setup on the PC.
 
-For help with a model, check **Nimi models**. For questions about a document, check its indexing status in **Knowledge Center**. Product issues can be reported in the [DeepTutor support repository](https://github.com/nimiplatform/DeepTutor/issues).
+Check the connection and the selected models with the **Nimi** button on the side. For questions about a document, check its indexing status in **Knowledge Center**. Product issues can be reported in the [DeepTutor support repository](https://github.com/nimiplatform/DeepTutor/issues).

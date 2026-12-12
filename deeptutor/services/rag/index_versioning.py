@@ -61,6 +61,8 @@ class EmbeddingSignature:
         """Short hex digest used as the stable signature."""
         fields = asdict(self)
         fields.pop("recovery_token")
+        if not self.space_id:
+            fields.pop("space_id")
         role_semantics = fields.pop("role_semantics")
         if role_semantics:
             fields["role_semantics"] = role_semantics

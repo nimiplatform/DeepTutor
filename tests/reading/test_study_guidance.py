@@ -59,8 +59,9 @@ async def test_study_guidance_returns_a_bounded_card(monkeypatch):
     assert len(calls) == 1
 
 
+@pytest.mark.usefixtures("nimi_worker")
 @pytest.mark.asyncio
-async def test_study_guidance_retries_an_empty_model_answer_with_lower_reasoning(monkeypatch):
+async def test_study_guidance_retries_an_empty_model_answer_without_changing_nimi_reasoning(monkeypatch):
     calls = []
 
     async def complete(**kwargs):

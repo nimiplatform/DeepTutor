@@ -19,15 +19,16 @@ def _load_update_module():
 
 
 def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    process = subprocess.run(
         args,
         cwd=cwd,
-        check=True,
         capture_output=True,
         encoding="utf-8",
         errors="replace",
         text=True,
     )
+    assert process.returncode == 0, process.stderr
+    return process
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -49,33 +50,28 @@ def _configure_user(repo: Path) -> None:
 
 
 def _create_checkout(tmp_path: Path, branch: str = "main") -> tuple[Path, Path]:
-    remote = tmp_path / "remote.git"
     seed = tmp_path / "seed"
     checkout = tmp_path / "checkout"
 
-    _run(["git", "init", "--bare", str(remote)], tmp_path)
     _run(["git", "init", "-b", branch, str(seed)], tmp_path)
     _configure_user(seed)
     _write(seed / "app.txt", "v1\n")
     _commit(seed, "initial")
-    _git(seed, "remote", "add", "origin", str(remote))
-    _git(seed, "push", "-u", "origin", branch)
 
-    _run(["git", "clone", "--branch", branch, str(remote), str(checkout)], tmp_path)
+    _run(["git", "clone", "--no-hardlinks", "--branch", branch, str(seed), str(checkout)], tmp_path)
     _configure_user(checkout)
     return seed, checkout
 
 
-def _push_remote_commit(seed: Path, branch: str, text: str = "v2\n") -> None:
-    _write(seed / "app.txt", text)
+def _advance_origin(seed: Path) -> None:
+    _write(seed / "app.txt", "v2\n")
     _commit(seed, "remote update")
-    _git(seed, "push", "origin", branch)
 
 
 def test_update_fast_forwards_the_current_non_main_branch(tmp_path: Path) -> None:
     update = _load_update_module()
     seed, checkout = _create_checkout(tmp_path, branch="dev")
-    _push_remote_commit(seed, "dev")
+    _advance_origin(seed)
 
     exit_code = update.main(["--repo", str(checkout), "--yes"])
 
@@ -88,7 +84,7 @@ def test_update_fast_forwards_the_current_non_main_branch(tmp_path: Path) -> Non
 def test_update_refuses_tracked_local_changes(tmp_path: Path) -> None:
     update = _load_update_module()
     seed, checkout = _create_checkout(tmp_path)
-    _push_remote_commit(seed, "main")
+    _advance_origin(seed)
     _write(checkout / "app.txt", "local edit\n")
 
     exit_code = update.main(["--repo", str(checkout), "--yes"])
@@ -101,7 +97,7 @@ def test_update_refuses_tracked_local_changes(tmp_path: Path) -> None:
 def test_update_refuses_diverged_branches(tmp_path: Path) -> None:
     update = _load_update_module()
     seed, checkout = _create_checkout(tmp_path)
-    _push_remote_commit(seed, "main")
+    _advance_origin(seed)
     _write(checkout / "app.txt", "local commit\n")
     _commit(checkout, "local update")
 

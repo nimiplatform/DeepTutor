@@ -19,6 +19,7 @@ from deeptutor.core.capability_protocol import TurnCapability
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.events.event_bus import Event, EventType, get_event_bus
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.runtime.registry.capability_registry import get_capability_registry
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus, register_bus, unregister_bus
@@ -165,13 +166,14 @@ class ChatOrchestrator:
             status = "completed"
             terminal_error_metadata: dict[str, Any] = {}
             try:
-                from deeptutor.nimi.media import ready_capabilities
-                try:
-                    context.metadata["nimi_media_ready"] = list(await ready_capabilities())
-                except Exception:
-                    # Missing media configuration never makes text appear ready
-                    # or prevents independent tutoring work.
-                    context.metadata["nimi_media_ready"] = []
+                if is_nimi_worker():
+                    from deeptutor.nimi.media import ready_capabilities
+                    try:
+                        context.metadata["nimi_media_ready"] = list(await ready_capabilities())
+                    except Exception:
+                        # Missing media configuration never makes text appear ready
+                        # or prevents independent tutoring work.
+                        context.metadata["nimi_media_ready"] = []
                 await capability.run(context, bus)
                 if bus.result_completion is False:
                     status = "failed"

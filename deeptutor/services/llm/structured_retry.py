@@ -1,8 +1,31 @@
-"""One bounded retry for unusable structured output, preserving AIConfig.
+"""One retry for a structured call a reasoning model failed to answer.
 
-The historical helper names remain the callers' internal seam. A retry does
-not lower reasoning, switch models, or catch a failed model call. Only a
-successful response with unusable structure is eligible for another attempt.
+This is the project's single rule for that failure. Any step that asks a
+model for a whole structured payload in one shot should route through it
+rather than growing its own retry, because every such step has the same
+two indistinguishable outcomes and the same escape hatch.
+
+A reasoning model pays for its hidden tokens out of the same ``max_tokens``
+budget as its visible answer. When a prompt is large and the requested payload
+is a whole JSON object — a book proposal, a spine, a page plan — the thinking
+phase can consume the budget before a single character of JSON is emitted. The
+provider does not raise: it returns a truncated body, or none at all, and
+``parse_json_response`` hands back the caller's fallback. Every Book stage then
+degrades silently — most visibly the spine, which collapses to one placeholder
+"Overview" chapter (#1316).
+
+The escape hatch is to ask the same model for the same thing with its thinking
+turned down, which frees the budget for the answer — at
+:data:`~deeptutor.services.llm.reasoning_params.RETRY_REASONING_EFFORT`, which
+is where the choice of level and its reason live.
+
+The streaming half of the same rule lives in
+:class:`~deeptutor.runtime.agentic.labeled_step.LabeledStepResult`, whose
+``reasoning_only`` flag reports the same starvation for a step that emits
+labelled text rather than a payload: a round that produced reasoning, no
+visible text and no tool calls. Two detectors, one disease — a budget spent
+on hidden tokens — and one remedy, which is to ask again with thinking
+turned down.
 """
 
 from __future__ import annotations
@@ -10,7 +33,28 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from deeptutor.nimi import is_nimi_worker
+from deeptutor.services.llm.config import get_llm_config
+from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT, retry_effort_for
 from deeptutor.utils.json_parser import parse_json_response
+
+
+def retry_reasoning_effort() -> str | None:
+    """The effort for the one retry: thinking turned down, never turned back on.
+
+    ``None`` keeps the configured effort. A model configured with thinking off
+    (``none``/``minimal``/``minimum``) must stay off: asking it for
+    :data:`RETRY_REASONING_EFFORT` would switch thinking on for the retry
+    (#3133).
+    """
+    if is_nimi_worker():
+        return None
+
+    try:
+        configured = get_llm_config().reasoning_effort
+    except Exception:
+        return RETRY_REASONING_EFFORT
+    return retry_effort_for(configured)
 
 
 def json_payload_is_usable(payload: Any, expected_key: str | None) -> bool:
@@ -28,11 +72,11 @@ async def payload_with_reasoning_retry(
     is_usable: Callable[[Any], bool],
     logger_instance: Any = None,
 ) -> Any:
-    """Run ``run`` for a parsed payload, retrying once with the same settings.
+    """Run ``run`` for a parsed payload, retrying once at low reasoning effort.
 
-    ``run`` receives the ``reasoning_effort`` to use (``None`` on the first
-    attempt = whatever the model is configured for) and returns the raw
-    response text.
+    ``run`` receives the ``reasoning_effort`` to use (``None`` = whatever the
+    model is configured for, always on the first attempt and on the retry when
+    thinking is configured off) and returns the raw response text.
 
     ``is_usable`` decides what "the model answered" means for this call site,
     and it belongs to the caller: a step expecting an object keyed by
@@ -46,7 +90,7 @@ async def payload_with_reasoning_retry(
         return first
 
     retried = parse_json_response(
-        await run(None),
+        await run(retry_reasoning_effort()),
         logger_instance=logger_instance,
         fallback=None,
     )
@@ -84,4 +128,5 @@ __all__ = [
     "json_payload_is_usable",
     "json_with_reasoning_retry",
     "payload_with_reasoning_retry",
+    "retry_reasoning_effort",
 ]

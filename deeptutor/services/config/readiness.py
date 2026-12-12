@@ -25,11 +25,12 @@ problem:
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 from collections import Counter
+import importlib.util
 import logging
 from typing import Any, Literal
 
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.services.config.model_catalog import SERVICE_NAMES
 from deeptutor.tools.builtin import USER_TOGGLEABLE_TOOL_NAMES
 
@@ -916,17 +917,18 @@ async def build_settings_readiness() -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     # An embedding model is dead weight until something needs to be indexed,
     # and load-bearing the moment a knowledge base exists.
-    search_rows = catalog_service_rows(
+    catalog_rows = catalog_service_rows(
         get_model_catalog_service().load(),
         required_services=REQUIRED_CATALOG_SERVICES | ({"embedding"} if kb_names else set()),
     )
-    from deeptutor.nimi.transport import get_transport
-    try:
-        selections = (await get_transport().request("media.config", {}))["selections"]
-    except Exception:
-        selections = None
-    catalog_rows = [row for row in search_rows if row["id"] == "catalog.search"] + nimi_catalog_service_rows(
-        selections, required_services=REQUIRED_CATALOG_SERVICES | ({"embedding"} if kb_names else set()))
+    if is_nimi_worker():
+        from deeptutor.nimi.transport import get_transport
+        try:
+            selections = (await get_transport().request("media.config", {}))["selections"]
+        except Exception:
+            selections = None
+        catalog_rows = [row for row in catalog_rows if row["id"] == "catalog.search"] + nimi_catalog_service_rows(
+            selections, required_services=REQUIRED_CATALOG_SERVICES | ({"embedding"} if kb_names else set()))
     rows.extend(catalog_rows)
 
     runtime_service = get_runtime_settings_service()

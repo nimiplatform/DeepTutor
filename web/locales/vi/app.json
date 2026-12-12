@@ -6962,5 +6962,8 @@
   "mediaTask.status.canceled": "Đã hủy",
   "mediaTask.status.timeout": "Hết thời gian",
   "mediaTask.status.failed": "Thất bại",
-  "Loading video lesson": "Đang tải bài học video"
+  "Loading video lesson": "Đang tải bài học video",
+  "Search and voice": "Tìm kiếm và giọng đọc",
+  "Indexing uses your current embedding model. Re-index if you change it.": "Chỉ mục dùng mô hình nhúng hiện tại. Hãy lập lại chỉ mục khi đổi mô hình.",
+  "Check the embedding model using the Nimi button on the side.": "Dùng nút Nimi ở cạnh màn hình để kiểm tra mô hình nhúng."
 }

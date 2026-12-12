@@ -2,6 +2,7 @@
 
 import Tooltip from "@/shared/ui/Tooltip";
 import { useEffect, useState } from "react";
+import { isNimiApp } from "@/lib/nimi/carrier";
 import { useEmbeddingModels } from "@/hooks/useEmbeddingModels";
 import type { EmbeddingModelSelection } from "@/features/knowledge/model/types";
 import EmbeddingModelSelector from "./EmbeddingModelSelector";
@@ -72,7 +73,7 @@ export default function KbIndexVersionsSection({
   const modelInsensitiveProvider = pageIndexProvider || isLightRag;
   const versions = kb.statistics?.index_versions ?? [];
   const isEmptyEmbeddingKb =
-    needsEmbedding &&
+    !isNimiApp && needsEmbedding &&
     kb.statistics?.raw_documents === 0 &&
     !versions.some((version) => version.ready);
   const activeSig = modelInsensitiveProvider
@@ -119,16 +120,16 @@ export default function KbIndexVersionsSection({
   const selectedModel = embeddingCatalog.selection?.model_id;
   const kbRef = knowledgeBaseRef(kb);
   useEffect(() => {
-    if (!modelDialogOpen || !isLightRag || !selectedProfile || !selectedModel)
-      return;
+    if (!modelDialogOpen || !isLightRag || !embeddingCatalog.ready) return;
     let cancelled = false;
     setRebuildConfig(null);
     setConfigLoading(true);
     setDialogError(null);
-    void getReindexConfig(kbRef, {
-      profile_id: selectedProfile,
-      model_id: selectedModel,
-    })
+    void getReindexConfig(kbRef,
+      selectedProfile && selectedModel
+        ? { profile_id: selectedProfile, model_id: selectedModel }
+        : undefined,
+    )
       .then((config) => {
         if (!cancelled) setRebuildConfig(config);
       })
@@ -144,7 +145,7 @@ export default function KbIndexVersionsSection({
     return () => {
       cancelled = true;
     };
-  }, [modelDialogOpen, isLightRag, selectedProfile, selectedModel, kbRef]);
+  }, [modelDialogOpen, isLightRag, selectedProfile, selectedModel, kbRef, embeddingCatalog.ready]);
 
   const handleReindex = async () => {
     if (isLightRag || needsEmbedding) {
@@ -180,7 +181,7 @@ export default function KbIndexVersionsSection({
 
   const showReindexCta =
     kbCanReindex(kb) ||
-    (needsEmbedding &&
+    (!isNimiApp && needsEmbedding &&
       !kb.read_only &&
       !kbHasLiveProgress(kb) &&
       kb.statistics?.raw_documents === 0 &&
@@ -378,10 +379,7 @@ export default function KbIndexVersionsSection({
               disabled={
                 submitting ||
                 (isLightRag && (configLoading || !rebuildConfig)) ||
-                (needsEmbedding &&
-                  (!embeddingCatalog.selection ||
-                    embeddingCatalog.loading ||
-                    !!embeddingCatalog.error))
+                (needsEmbedding && !embeddingCatalog.ready)
               }
               className="inline-flex items-center gap-1.5 rounded-md bg-[var(--primary)] px-3 py-1.5 text-[12px] font-medium text-[var(--primary-foreground)] disabled:opacity-50"
             >
@@ -404,11 +402,11 @@ export default function KbIndexVersionsSection({
               disabled={submitting}
             />
           )}
-          <p className="text-[12px] text-[var(--muted-foreground)]">
+          {isLightRag && !isNimiApp && <p className="text-[12px] text-[var(--muted-foreground)]">
             {t(
               "This rebuild uses the selected embedding and the role defaults shown below. Change role models in Settings. The configuration is fixed when you confirm; the previous version is preserved if rebuilding fails.",
             )}
-          </p>
+          </p>}
           {configLoading && (
             <Loader2
               aria-label={t("Loading")}

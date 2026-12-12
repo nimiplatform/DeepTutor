@@ -452,13 +452,7 @@ export default function CreateKbModal({
           ))
       )
         return false;
-      if (
-        needsEmbedding &&
-        (!embeddingCatalog.selection ||
-          embeddingCatalog.loading ||
-          embeddingCatalog.error)
-      )
-        return false;
+      if (needsEmbedding && !embeddingCatalog.ready) return false;
       return !providerUnavailable;
     }
     if (linkIsIma) return imaConnection.canSubmit;

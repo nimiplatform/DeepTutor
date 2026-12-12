@@ -22,7 +22,6 @@ import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
 
 import { useSidebarDrawer } from "@/components/layout/AppShell";
 import { useDevice } from "@/hooks/useDevice";
-import NimiConnectionControl from "@/components/settings/NimiConnectionControl";
 import type {
   SessionOrganizationPatch,
   SessionSummary,
@@ -348,7 +347,6 @@ export function SidebarShell({
                 <SquarePen size={17} strokeWidth={1.6} />
               </Link>
             </Tooltip>
-            <NimiConnectionControl collapsed />
             <Tooltip label={t("Settings")} side="right">
               <Link prefetch={false} href="/settings" onClick={() => drawer?.close()} aria-label={t("Settings")} className="dt-nav-icon">
                 <Settings size={17} strokeWidth={1.6} />
@@ -453,7 +451,6 @@ export function SidebarShell({
               <Settings size={17} strokeWidth={1.65} />
             </Link>
           </Tooltip>
-          <NimiConnectionControl />
         </div>
       )}
       {!isMobile && (

@@ -1,6 +1,7 @@
 "use client";
 import { useTranslation } from "react-i18next";
-import { NimiModelSettings } from "@/components/settings/NimiModelSettings";
+import { TaskModelsWorkspace } from "@/components/settings/TaskModelsWorkspace";
+import { ModelSectionGuideBanner } from "@/components/settings/ModelSectionGuideBanner";
 import { SettingsPageHeader } from "@/components/settings/shared";
 export default function TaskModelsSettingsPage() {
   const { t } = useTranslation();
@@ -9,10 +10,11 @@ export default function TaskModelsSettingsPage() {
       <SettingsPageHeader
         title={t("Task models")}
         description={t(
-          "Titles and suggested questions use the current tutoring model.",
+          "The model behind the calls DeepTutor makes on its own — titles, suggestions, lookups. Set one for all of them, or give a task its own.",
         )}
       />
-      <NimiModelSettings />
+      <ModelSectionGuideBanner kind="task-models" />
+      <TaskModelsWorkspace />
     </div>
   );
 }

@@ -11,7 +11,7 @@ import asyncio
 from collections import OrderedDict
 from collections.abc import Callable
 import contextlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import inspect
 import json
@@ -19,6 +19,7 @@ import threading
 from types import SimpleNamespace
 from typing import Any
 
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.services.config import load_system_settings
 from deeptutor.services.keypool import KeyPool, primary_api_key
 from deeptutor.services.llm import get_token_limit_kwargs, supports_tools
@@ -26,6 +27,10 @@ from deeptutor.services.llm.capabilities import catalog_capability_override
 from deeptutor.services.llm.exceptions import (
     LLMProviderError,
     LLMProviderTransportError,
+)
+from deeptutor.services.llm.openai_http_client import (
+    openai_sdk_client_kwargs,
+    sanitize_invalid_ssl_env,
 )
 from deeptutor.services.llm.reasoning_params import (
     build_openai_compatible_reasoning_kwargs,
@@ -102,6 +107,12 @@ def _client_cache_key(
     serialized_key = json.dumps(config.api_key or "", ensure_ascii=False, separators=(",", ":"))
     secret = hashlib.sha256(serialized_key.encode("utf-8")).hexdigest()[:16]
     headers = json.dumps(config.extra_headers or {}, sort_keys=True, separators=(",", ":"))
+    owner_identity = ""
+    spec = find_by_name(config.binding)
+    if spec and spec.backend == "github_copilot":
+        from deeptutor.services.github_copilot_storage import get_github_copilot_storage
+
+        owner_identity = str(get_github_copilot_storage().credentials_path)
     return (
         loop,
         config.binding,
@@ -113,6 +124,7 @@ def _client_cache_key(
         config.wire_api,
         config.api_format,
         disable_ssl_verify,
+        owner_identity,
     )
 
 
@@ -135,13 +147,95 @@ def _build_openai_client(
     disable_ssl_verify: bool,
     sdk_max_retries: int | None = 0,
 ) -> Any:
-    """Keep the loop's client shape while routing model execution through Nimi."""
-    from deeptutor.nimi.llm import NimiLLMProvider
-    from deeptutor.services.llm.exceptions import LLMConfigError
+    # A stale SSL_CERT_FILE (common with cloned conda envs) makes httpx's
+    # create_ssl_context raise FileNotFoundError mid-__init__, aborting client
+    # construction. Drop broken CA paths first so TLS uses its default CA config.
+    if is_nimi_worker():
+        from deeptutor.nimi.llm import NimiLLMProvider
+        from deeptutor.services.llm.exceptions import LLMConfigError
 
-    if config.binding != "nimi" or config.model not in {None, "text.generate"}:
-        raise LLMConfigError("Configure AI through Nimi App AIConfig.")
-    return _ProviderOpenAIAdapter(NimiLLMProvider())
+        if config.binding != "nimi" or config.model not in {None, "text.generate"}:
+            raise LLMConfigError("Use the Nimi button on the side to choose a text model.")
+        return _ProviderOpenAIAdapter(NimiLLMProvider())
+
+    sanitize_invalid_ssl_env()
+    if isinstance(config.api_key, list):
+        keys = [str(key).strip() for key in config.api_key if str(key or "").strip()]
+        clients = {
+            key: _build_openai_client(
+                replace(config, api_key=key),
+                disable_ssl_verify=disable_ssl_verify,
+                sdk_max_retries=0,
+            )
+            for key in keys
+        }
+        return _KeyRotatingClient(KeyPool(keys), clients)
+    spec = find_by_name(config.binding)
+    backend = effective_backend(spec, config.api_format)
+    wire_api = wire_api_for_provider(config.wire_api, spec)
+    if wire_api == "responses":
+        from deeptutor.services.llm.provider_core import OpenAICompatProvider
+
+        responses_provider = OpenAICompatProvider(
+            api_key=config.api_key,
+            api_base=config.base_url or (spec.default_api_base if spec else None),
+            default_model=config.model or "gpt-4o-mini",
+            extra_headers=config.extra_headers,
+            spec=spec,
+            provider_name=config.binding,
+            wire_api="responses",
+        )
+        return _ProviderOpenAIAdapter(responses_provider)
+    if spec and wire_api != "chat_completions":
+        native_adapter = _build_native_provider_adapter(config, spec, backend)
+        if native_adapter is not None:
+            return native_adapter
+
+    # Same constructor recipe as the services-layer provider, so headers, the
+    # SDK retry budget and the TLS bypass cannot drift between the two paths.
+    sdk_kwargs = openai_sdk_client_kwargs(
+        api_key=config.api_key or "sk-no-key-required",
+        base_url=config.base_url or None,
+        extra_headers=config.extra_headers,
+        spec=spec,
+        disable_ssl_verify=disable_ssl_verify,
+        sdk_max_retries=sdk_max_retries,
+    )
+    if config.binding == "azure_openai" or (config.binding == "openai" and config.api_version):
+        sdk_kwargs.pop("base_url", None)
+        return _sanitize_chat_client(
+            AsyncAzureOpenAI(
+                azure_endpoint=config.base_url,
+                api_version=config.api_version,
+                **sdk_kwargs,
+            )
+        )
+    return _sanitize_chat_client(AsyncOpenAI(**sdk_kwargs))
+
+
+def _sanitize_chat_client(client: Any) -> Any:
+    """Project internal replay state before a raw SDK request crosses the wire.
+
+    Agent loops call the SDK directly, bypassing the services provider's
+    request builder. Reuse its projection so strict compatible endpoints do
+    not receive private fields, while thinking models retain their reasoning.
+    Native/Responses adapters return above and keep their own replay format.
+    """
+    create = client.chat.completions.create
+
+    async def create_chat_completion(**kwargs: Any) -> Any:
+        from deeptutor.services.llm.provider_core.openai_compat_provider import (
+            OpenAICompatProvider,
+        )
+
+        request = dict(kwargs)
+        request.pop("deeptutor_session_id", None)
+        if "messages" in request:
+            request["messages"] = OpenAICompatProvider._sanitize_messages(request["messages"])
+        return await create(**request)
+
+    client.chat.completions.create = create_chat_completion
+    return client
 
 
 class _KeyRotatingCompletions:
@@ -170,6 +264,9 @@ class _KeyRotatingCompletions:
 class _KeyRotatingClient:
     def __init__(self, key_pool: KeyPool, clients: dict[str, Any]) -> None:
         self._clients = clients
+        self._threads_session_id = any(
+            getattr(client, "_threads_session_id", False) for client in clients.values()
+        )
         self.chat = SimpleNamespace(completions=_KeyRotatingCompletions(key_pool, clients))
 
     async def close(self) -> None:
@@ -254,6 +351,32 @@ def reset_agentic_client_pool() -> None:
         return
     for client in clients:
         _schedule_client_close(client, loop)
+
+
+def evict_agentic_clients_for_owner(owner_identity: str) -> None:
+    """Retire only cached agentic clients bound to ``owner_identity`` on their owning loop."""
+    if not owner_identity:
+        return
+    with _agentic_client_pool_lock:
+        matching_keys = [key for key in _agentic_client_pool if key and key[-1] == owner_identity]
+        evicted: list[tuple[asyncio.AbstractEventLoop, Any]] = [
+            (key[0], _agentic_client_pool.pop(key)) for key in matching_keys
+        ]
+    if not evicted:
+        return
+    try:
+        current_loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+    for owner_loop, client in evicted:
+        if owner_loop is current_loop and current_loop is not None:
+            _schedule_client_close(client, current_loop)
+        elif owner_loop.is_running() and not owner_loop.is_closed():
+            with contextlib.suppress(RuntimeError):
+                owner_loop.call_soon_threadsafe(_schedule_client_close, client, owner_loop)
+        elif current_loop is None:
+            with contextlib.suppress(Exception):
+                asyncio.run(_close_client(client))
 
 
 def agentic_client_pool_size() -> int:
@@ -371,6 +494,7 @@ class _ProviderOpenAIAdapter:
 
     def __init__(self, provider: Any):
         self._provider = provider
+        self._threads_session_id = provider.__class__.__name__ != "AnthropicProvider"
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create_completion))
 
     async def close(self) -> None:

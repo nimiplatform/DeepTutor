@@ -1,7 +1,6 @@
 "use client";
 import { useTranslation } from "react-i18next";
-import { NimiModelSettings } from "@/components/settings/NimiModelSettings";
-import NimiSpeechVoice from "@/components/settings/NimiSpeechVoice";
+import { ModelsWorkspace } from "@/components/settings/ModelsWorkspace";
 import { SettingsPageHeader } from "@/components/settings/shared";
 import { VoicePlaybackPrefs } from "./VoicePlaybackPrefs";
 export default function TtsSettingsPage() {
@@ -11,12 +10,11 @@ export default function TtsSettingsPage() {
       <SettingsPageHeader
         title={t("settings.serviceConfig.voiceServices")}
         description={t(
-          "Read assistant replies aloud from the chat speaker button. Choose the voice model in Nimi.",
+          "Manage speech synthesis and transcription models using saved providers.",
         )}
       />
-      <NimiModelSettings capability="audio.synthesize" />
-      <NimiSpeechVoice />
       <VoicePlaybackPrefs />
+      <ModelsWorkspace page="voice" initialService="tts" />
     </div>
   );
 }

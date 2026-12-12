@@ -6998,5 +6998,8 @@
   "mediaTask.status.canceled": "Anulowano",
   "mediaTask.status.timeout": "Przekroczono limit czasu",
   "mediaTask.status.failed": "Niepowodzenie",
-  "Loading video lesson": "Wczytywanie lekcji wideo"
+  "Loading video lesson": "Wczytywanie lekcji wideo",
+  "Search and voice": "Wyszukiwanie i głos",
+  "Indexing uses your current embedding model. Re-index if you change it.": "Indeks korzysta z bieżącego modelu osadzeń. Po zmianie modelu utwórz indeks ponownie.",
+  "Check the embedding model using the Nimi button on the side.": "Sprawdź model osadzeń przyciskiem Nimi z boku ekranu."
 }

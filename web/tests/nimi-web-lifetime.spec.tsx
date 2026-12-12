@@ -105,8 +105,7 @@ it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceS
     </StrictMode>,
   );
 
-  expect(container.querySelector('nimi-model-pill[slot-id="main"]')).not.toBeNull();
-  expect(container.querySelector('nimi-status-pill')).not.toBeNull();
+  expect(container.querySelector('nimi-model-pill, nimi-status-pill')).toBeNull();
   const shellEl = await findByTestId('business-shell');
   expect(shellEl.textContent).toContain('Business page');
 

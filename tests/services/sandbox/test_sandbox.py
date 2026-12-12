@@ -103,7 +103,7 @@ def test_bwrap_mounts_only_the_active_virtualenv_read_only(tmp_path) -> None:
     assert (resolved_venv, resolved_venv) in ro_binds
     assert (str(workspace.resolve()), str(workspace.resolve())) not in ro_binds
     assert env["VIRTUAL_ENV"] == resolved_venv
-    assert env["PATH"] == f"{resolved_venv}/bin:/custom/bin:/usr/bin"
+    assert env["PATH"] == os.pathsep.join([str(venv.resolve() / "bin"), "/custom/bin:/usr/bin"])
 
 
 def test_bwrap_mounts_only_the_uv_python_runtime_roots(
@@ -117,6 +117,8 @@ def test_bwrap_mounts_only_the_uv_python_runtime_roots(
     (runtime / "lib").mkdir()
     runtime_alias.symlink_to(runtime, target_is_directory=True)
 
+    # The uv tree above represents a Linux environment, including its bin layout.
+    monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.setattr("sys.prefix", str(venv))
     monkeypatch.setattr("sys.base_prefix", str(runtime))
     monkeypatch.setattr("sys.base_exec_prefix", str(runtime))
@@ -516,7 +518,7 @@ def test_runner_server_rejects_workdir_outside_allowed_roots(
     assert "outside the shared workspace roots" in via_link["error"]
 
     inside = server.execute(
-        {"command": "true", "workdir": str(allowed), "limits": {"timeout_s": 5}}
+        {"command": "echo ok", "workdir": str(allowed), "limits": {"timeout_s": 5}}
     )
     assert inside["error"] == ""
     assert inside["exit_code"] == 0

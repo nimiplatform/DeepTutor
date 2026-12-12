@@ -24,8 +24,9 @@ from typing import TYPE_CHECKING, Any
 import uuid
 
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter, ToolResult
-from deeptutor.tools.prompting import load_prompt_hints
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.nimi.media import action_for_tool, save_generated_media
+from deeptutor.tools.prompting import load_prompt_hints
 
 if TYPE_CHECKING:
     from deeptutor.services.sandbox.artifacts import SandboxArtifact
@@ -190,12 +191,14 @@ class ImagegenTool(BaseTool):
         count = max(1, min(count, 4))
 
         try:
-            action = action_for_tool(kwargs, "image")
+            action = action_for_tool(kwargs, "image") if is_nimi_worker() else None
             images = await generate_image(prompt, size=size, n=count, action=action)
         except ValueError as exc:  # not configured
             return ToolResult(content=str(exc), success=False)
         except GenerationProviderError as exc:
             logger.warning("imagegen failed: %s", exc)
+            if not is_nimi_worker():
+                return ToolResult(content=f"Image generation failed: {exc}", success=False)
             return ToolResult(content=f"Image generation failed: {exc}. Check the original task in Media tasks and downloads before starting a new generation.", success=False, terminate_turn=True)
 
         try:
@@ -209,6 +212,8 @@ class ImagegenTool(BaseTool):
                 run_dir, images, stem=_slug(prompt, "image"), default_ext="png", workspace_id=workspace_id,
             )
         except Exception as exc:
+            if not action:
+                raise
             logger.exception("Nimi media completed but workspace saving failed")
             return ToolResult(content=f"Nimi completed the media task, but saving failed: {exc}. Use Check original task in Media tasks and downloads to recover it; do not generate again.", success=False, terminate_turn=True)
         return _artifact_result(
@@ -281,7 +286,7 @@ class VideogenTool(BaseTool):
                 logger.debug("videogen progress emit failed", exc_info=True)
 
         try:
-            action = action_for_tool(kwargs, "video")
+            action = action_for_tool(kwargs, "video") if is_nimi_worker() else None
             video, content_type = await generate_video(
                 prompt,
                 aspect_ratio=aspect_ratio,
@@ -293,6 +298,8 @@ class VideogenTool(BaseTool):
             return ToolResult(content=str(exc), success=False)
         except GenerationProviderError as exc:
             logger.warning("videogen failed: %s", exc)
+            if not is_nimi_worker():
+                return ToolResult(content=f"Video generation failed: {exc}", success=False)
             return ToolResult(content=f"Video generation failed: {exc}. Check the original task in Media tasks and downloads before starting a new generation.", success=False, terminate_turn=True)
 
         try:
@@ -306,6 +313,8 @@ class VideogenTool(BaseTool):
                 run_dir, [(video, content_type)], stem=_slug(prompt, "video"), default_ext="mp4", workspace_id=workspace_id,
             )
         except Exception as exc:
+            if not action:
+                raise
             logger.exception("Nimi media completed but workspace saving failed")
             return ToolResult(content=f"Nimi completed the media task, but saving failed: {exc}. Use Check original task in Media tasks and downloads to recover it; do not generate again.", success=False, terminate_turn=True)
         return _artifact_result(

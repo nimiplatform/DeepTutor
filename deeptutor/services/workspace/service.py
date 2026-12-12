@@ -8,7 +8,6 @@ import errno
 import hashlib
 import json
 import logging
-import mimetypes
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -21,9 +20,11 @@ import uuid
 from deeptutor.core.context import WorkspaceRuntimeContext
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.paths import get_account_path_service as get_path_service
+from deeptutor.services.file_io import windows_io_path
 from deeptutor.services.settings.interface_settings import atomic_update
 from deeptutor.services.workspace.catalog import WorkspaceCatalogMixin
 from deeptutor.services.workspace.models import WorkspaceBinding, WorkspaceError, WorkspaceItem
+from deeptutor.utils.document_mime import document_mime_type
 from deeptutor.utils.secret_files import ensure_private_directory
 
 _SETTINGS_VERSION = 1
@@ -35,15 +36,6 @@ _MAX_SEARCH_SCAN_ENTRIES = 10_000
 _SAFE_COMPONENT = re.compile(r"[^A-Za-z0-9._-]+")
 
 
-def _windows_io_path(path: Path) -> Path:
-    """Workspace I/O needs Win32 extended paths without changing
-    the canonical workspace root or the ids derived from that root."""
-    if os.name != "nt":
-        return path
-    absolute = os.path.abspath(path)
-    if absolute.startswith("\\\\?\\"):
-        return Path(absolute)
-    return Path("\\\\?\\UNC\\" + absolute[2:] if absolute.startswith("\\\\") else "\\\\?\\" + absolute)
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -217,7 +209,7 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
 
     def _ensure_ready(self, binding: WorkspaceBinding) -> None:
         root = binding.root
-        io_root = _windows_io_path(root)
+        io_root = windows_io_path(root)
         if not io_root.exists() or not io_root.is_dir():
             raise WorkspaceError("The selected workspace folder does not exist.")
         self._assert_allowed_root(root)
@@ -347,7 +339,7 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
             _safe_component(turn_id, "turn"),
         ).as_posix()
         output = self.resolve(binding, logical, write=True)
-        output.mkdir(parents=True, exist_ok=True)
+        windows_io_path(output).mkdir(parents=True, exist_ok=True)
         return WorkspaceRuntimeContext(
             workspace_id=binding.workspace_id,
             root=str(binding.root),
@@ -410,16 +402,16 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
         root = presentations / binding.workspace_id
         if create:
             for candidate in (base, presentations, root):
-                if _windows_io_path(candidate).is_symlink():
+                if windows_io_path(candidate).is_symlink():
                     raise WorkspaceError(
                         "The private workspace presentation path cannot contain symbolic links."
                     )
-                ensure_private_directory(_windows_io_path(candidate))
+                ensure_private_directory(windows_io_path(candidate))
         try:
-            _windows_io_path(root).resolve().relative_to(_windows_io_path(base).resolve())
+            windows_io_path(root).resolve().relative_to(windows_io_path(base).resolve())
         except ValueError as exc:
             raise WorkspaceError("The private workspace presentation path is invalid.") from exc
-        return _windows_io_path(root)
+        return windows_io_path(root)
 
     @staticmethod
     def _walk_workspace(
@@ -687,7 +679,7 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
                 Path(temp_name).unlink(missing_ok=True)
 
             item_id = _workspace_item_id(binding.workspace_id, relative, sha256)
-            mime_type = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
+            mime_type = document_mime_type(source.name)
             item = WorkspaceItem(
                 workspace_id=binding.workspace_id,
                 workspace_item_id=item_id,

@@ -44,15 +44,11 @@ export function notifyWorkspaceConnectionChanged(): void {
   connectivity.dispatchEvent(new Event('change'));
 }
 
-export function usesWebModelEditor(): boolean {
-  return isWebCarrierActive();
-}
-
 export function workspaceTextStatus(): 'ready' | 'missing' | 'unavailable' {
-  if (!isWebCarrierActive()) return 'ready';
+  if (!isWebCarrierActive() && process.env.NEXT_PUBLIC_NIMI_CARRIER !== 'desktop') return 'ready';
   const shell = getNimiShell();
   const slot = shell?.getSlotState('main');
-  if (!slot) return shell?.scope ? 'ready' : 'missing';
+  if (!slot) return 'missing';
   if (slot.source === 'unset' || MISSING_SLOT_POSTURES.has(slot.posture)) {
     return 'missing';
   }
@@ -75,8 +71,8 @@ export function workspaceConnected(): boolean {
   return Boolean(getNimiShell()?.scope) || shellConnected;
 }
 
-export function openWebModelSettings(slotId = 'main'): void {
-  getNimiShell()?.openModelDrawer(slotId);
+export function openWebModelSettings(): void {
+  getNimiShell()?.openModelDrawer('main');
 }
 
 function isTunnelAssetUrl(url: URL): boolean {

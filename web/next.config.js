@@ -120,7 +120,7 @@ const nextConfig = {
   // can compare it against GitHub's latest release.
   env: {
     NEXT_PUBLIC_APP_VERSION: APP_VERSION,
-    NEXT_PUBLIC_NIMI_CARRIER: process.env.NIMI_DEEPTUTOR_CARRIER || "desktop",
+    NEXT_PUBLIC_NIMI_CARRIER: NIMI_PACKAGED_BUILD ? "desktop" : process.env.NIMI_DEEPTUTOR_CARRIER || "",
     NEXT_PUBLIC_NIMI_WEB_CONFIG: process.env.DEEPTUTOR_NIMI_WEB_CONFIG || "",
     NEXT_PUBLIC_NIMI_MOBILE_CONFIG: process.env.DEEPTUTOR_NIMI_MOBILE_CONFIG || "",
     NEXT_PUBLIC_NIMI_SHELL_BOOTSTRAP: JSON.stringify(NIMI_SHELL_BOOTSTRAP),

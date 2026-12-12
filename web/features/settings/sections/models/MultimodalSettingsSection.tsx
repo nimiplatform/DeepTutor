@@ -1,6 +1,7 @@
 "use client";
 import { useTranslation } from "react-i18next";
-import { NimiModelSettings } from "@/components/settings/NimiModelSettings";
+import { ModelsWorkspace } from "@/components/settings/ModelsWorkspace";
+import { ModelSectionGuideBanner } from "@/components/settings/ModelSectionGuideBanner";
 import { SettingsPageHeader } from "@/components/settings/shared";
 export default function MultimodalSettingsPage() {
   const { t } = useTranslation();
@@ -9,10 +10,11 @@ export default function MultimodalSettingsPage() {
       <SettingsPageHeader
         title={t("Multimodal generation")}
         description={t(
-          "Choose the Nimi image and video models used by the chat generation tools.",
+          "Manage image and video generation models using saved providers.",
         )}
       />
-      <NimiModelSettings capability="image.generate" />
+      <ModelSectionGuideBanner kind="multimodal" />
+      <ModelsWorkspace page="multimodal" />
     </div>
   );
 }

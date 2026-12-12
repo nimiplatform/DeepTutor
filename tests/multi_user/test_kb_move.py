@@ -15,6 +15,7 @@ from deeptutor.multi_user.knowledge_access import (
     list_visible_knowledge_bases,
     resolve_kb,
 )
+from deeptutor.services.file_io import windows_io_path
 from deeptutor.services.workspace import ContentWorkspaceService, WorkspaceError
 from deeptutor.services.workspace.context import workspace_context
 from deeptutor.services.workspace.kb_move import move_kb, preview_kb_move
@@ -310,7 +311,7 @@ def test_moved_llamaindex_retrieval_keeps_citations_and_images(as_user, monkeypa
             moved_image = next(node.node for node in nodes if node.node.node_id == "image-1")
             assert Path(moved_image.image_path).is_file()
             assert Path(moved_image.image_path).read_bytes() == b"image bytes"
-            assert Path(moved_image.image_path).is_relative_to(target_root)
+            assert Path(moved_image.image_path).is_relative_to(windows_io_path(target_root))
 
 
 @pytest.mark.asyncio

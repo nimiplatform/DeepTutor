@@ -21,7 +21,7 @@ import uuid
 import zipfile
 
 from deeptutor.multi_user.paths import get_account_path_service
-from deeptutor.services.file_io import atomic_write_json, read_text
+from deeptutor.services.file_io import atomic_write_json, read_text, windows_io_path
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.workspace.activity import data_activity
 from deeptutor.services.workspace.context import workspace_context
@@ -121,7 +121,7 @@ def _files(root: Path):
 
 def _hash(path: Path) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
+    with windows_io_path(path).open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
@@ -157,7 +157,7 @@ def _snapshot(source: Path, target: Path, *, included: set[str] | None = None) -
         relative = path.relative_to(source).as_posix() if source.is_dir() else path.name
         if included is not None and relative not in included:
             continue
-        destination = target / relative
+        destination = windows_io_path(target / relative)
         destination.parent.mkdir(parents=True, exist_ok=True)
         with path.open("rb") as handle:
             database = handle.read(16) == b"SQLite format 3\x00"
@@ -639,7 +639,9 @@ def migrate_data(
                 installed.extend(paths_to_install)
                 result["installed_paths"] = installed[:]
                 atomic_write_json(journal, result)
-                shutil.copytree(staged, destination, dirs_exist_ok=partial)
+                shutil.copytree(
+                    windows_io_path(staged), windows_io_path(destination), dirs_exist_ok=partial
+                )
                 if any(
                     _hash(destination / relative) != digest
                     for relative, digest in manifests[feature].items()
@@ -804,6 +806,7 @@ def _rebind_feature_urls(root: Path, target_id: str, *, included: set[str] | Non
     from deeptutor.services.file_io import atomic_write_text
     from deeptutor.services.workspace.references import rebind_local_urls
 
+    root = windows_io_path(root)
     for path in _files(root):
         if included is not None and path.relative_to(root).as_posix() not in included:
             continue

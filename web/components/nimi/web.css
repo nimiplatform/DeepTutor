@@ -6,33 +6,6 @@
   color: var(--foreground);
 }
 
-.dt-web-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-  flex: none;
-}
-
-.dt-web-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.dt-web-brand strong {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.dt-web-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .dt-web-workspace {
   flex: 1;
   min-height: 0;
@@ -52,11 +25,4 @@
   font-size: 13px;
   border-bottom: 1px solid var(--border);
   background: var(--muted);
-}
-
-@media (max-width: 600px) {
-  .dt-web-header {
-    padding: 8px 12px;
-    flex-wrap: wrap;
-  }
 }

@@ -6962,5 +6962,8 @@
   "mediaTask.status.canceled": "Abgebrochen",
   "mediaTask.status.timeout": "Zeitüberschreitung",
   "mediaTask.status.failed": "Fehlgeschlagen",
-  "Loading video lesson": "Videolektion wird geladen"
+  "Loading video lesson": "Videolektion wird geladen",
+  "Search and voice": "Suche und Sprachausgabe",
+  "Indexing uses your current embedding model. Re-index if you change it.": "Der Index nutzt das aktuelle Embedding-Modell. Erstelle ihn nach einem Modellwechsel neu.",
+  "Check the embedding model using the Nimi button on the side.": "Prüfe das Embedding-Modell über die Nimi-Schaltfläche am Bildschirmrand."
 }

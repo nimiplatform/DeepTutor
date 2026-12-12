@@ -6962,5 +6962,8 @@
   "mediaTask.status.canceled": "キャンセル済み",
   "mediaTask.status.timeout": "タイムアウト",
   "mediaTask.status.failed": "失敗",
-  "Loading video lesson": "動画レッスンを読み込み中"
+  "Loading video lesson": "動画レッスンを読み込み中",
+  "Search and voice": "検索と読み上げ",
+  "Indexing uses your current embedding model. Re-index if you change it.": "現在の埋め込みモデルで索引を作成します。モデルを変更したら、索引を再構築してください。",
+  "Check the embedding model using the Nimi button on the side.": "画面端の Nimi ボタンから埋め込みモデルを確認してください。"
 }

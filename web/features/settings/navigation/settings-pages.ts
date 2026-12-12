@@ -1,3 +1,4 @@
+import { isNimiApp } from '../../../lib/nimi/carrier'
 import { Activity, Archive, BarChart3, Bot, Settings2 } from 'lucide-react'
 import {
   SETTINGS_CATEGORIES,
@@ -12,7 +13,7 @@ import type { SettingsAccess } from './settings-access'
 export const SETTINGS_PAGE_GROUPS: { label: string; keys: string[] }[] = [
   { label: 'Personal', keys: ['general', 'workspace', 'data-migration', 'appearance', 'usage'] },
   {
-    label: 'Models & services',
+    label: isNimiApp ? 'Search and voice' : 'Models & services',
     keys: ['connections', 'llm', 'task-models', 'embedding', 'search', 'voice', 'multimodal'],
   },
   {
@@ -124,7 +125,7 @@ export function settingsPageLabel(key: string, fallback: string): string {
   if (key === 'llm') return 'Language models'
   if (key === 'agent-claude-code') return 'Partners & agents'
   if (key === 'starters') return 'Conversation'
-  if (key === 'connections') return 'Providers'
+  if (key === 'connections') return isNimiApp ? 'Web search providers.' : 'Providers'
   if (key === 'knowledge') return 'Knowledge & documents'
   return fallback
 }

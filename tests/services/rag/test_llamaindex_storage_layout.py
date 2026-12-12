@@ -45,7 +45,8 @@ async def test_reindex_receipt_excludes_a_file_skipped_by_parsing(
     indexed.write_text("indexed content", encoding="utf-8")
     skipped.write_text("   ", encoding="utf-8")
 
-    def create_index(documents, storage_dir: Path, *, show_progress: bool) -> None:
+    def create_index(documents, storage_dir: Path, *, show_progress: bool, embedding_model=None) -> None:
+        assert embedding_model is None
         assert len(documents) == 1
         storage_dir.mkdir(parents=True, exist_ok=True)
         (storage_dir / "docstore.json").write_text("{}", encoding="utf-8")

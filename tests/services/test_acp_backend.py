@@ -431,7 +431,10 @@ class _RealProcessAgent:
 
 
 def _host_argv(scenario: str) -> list[str]:
-    return [sys.executable, str(_FIXTURE), scenario]
+    # The Windows venv launcher holds another copy of the output pipe until
+    # process exit. Spawn the stdlib-only fixture directly so close(1) sends EOF.
+    python = sys._base_executable if sys.platform == "win32" else sys.executable
+    return [python, str(_FIXTURE), scenario]
 
 
 async def _consult_memory(scenario: str, monkeypatch, **kwargs):

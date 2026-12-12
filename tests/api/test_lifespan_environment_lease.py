@@ -29,6 +29,7 @@ def test_lifespan_releases_environment_after_migration_failure(tmp_path):
 
 async def exercise():
     from deeptutor.api.main import app, lifespan
+    from deeptutor.services.cron import get_cron_service
 
     database = Path(os.environ["DEEPTUTOR_HOME"]) / "data/user/chat_history.db"
     database.parent.mkdir(parents=True, exist_ok=True)
@@ -57,7 +58,9 @@ async def exercise():
     database.unlink()
     async with lifespan(app):
         assert app.state.ready
+        cron = get_cron_service()
         assert probe().returncode != 0
+    assert cron.change_notifier is None
     assert not app.state.ready
     assert probe().returncode == 0
 

@@ -50,6 +50,7 @@ async def _review(
     return result, calls
 
 
+@pytest.mark.usefixtures("nimi_worker")
 @pytest.mark.asyncio
 async def test_visual_review_reports_no_verdict_instead_of_a_pass(
     monkeypatch: pytest.MonkeyPatch,
@@ -80,6 +81,7 @@ async def test_visual_review_survives_a_reply_that_is_not_json(
     assert "skipped" in result.summary
 
 
+@pytest.mark.usefixtures("nimi_worker")
 @pytest.mark.asyncio
 async def test_visual_review_retries_a_reasoning_only_reply(
     monkeypatch: pytest.MonkeyPatch,

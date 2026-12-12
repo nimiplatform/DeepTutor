@@ -13,6 +13,7 @@ import time
 import traceback
 from typing import Any, Callable, Dict, List, Optional
 
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.runtime.home import get_runtime_data_root
 from deeptutor.services.embedding import get_embedding_config
 from deeptutor.services.rag.embedding_signature import signature_from_embedding_config
@@ -34,7 +35,6 @@ from .embedding_adapter import (
     CustomEmbedding,
     bind_operation_embedding,
     configure_llamaindex_settings,
-    current_embedding,
     set_progress_callback,
     verify_embedding_connectivity,
 )
@@ -249,18 +249,15 @@ class LlamaIndexPipeline:
         from deeptutor.services.embedding import get_embedding_client
         from deeptutor.services.rag.embedding_signature import signature_from_config
 
+        if not is_nimi_worker():
+            return self._current_signature(), None
         cfg = get_embedding_config()
-        if cfg.binding == "nimi" and not cfg.space_id:
+        if not cfg.space_id:
             space_id, dimension = await get_embedding_client().probe_space()
-            config = replace(cfg, space_id=space_id, dim=dimension)
-            adapter = CustomEmbedding(embedding_config=config)
-            bind_operation_embedding(adapter)
-            return signature_from_config(config), adapter
-        if cfg.binding == "nimi":
-            adapter = CustomEmbedding(embedding_config=cfg)
-            bind_operation_embedding(adapter)
-            return signature_from_config(cfg), adapter
-        return self._current_signature(), current_embedding()
+            cfg = replace(cfg, space_id=space_id, dim=dimension)
+        adapter = CustomEmbedding(embedding_config=cfg)
+        bind_operation_embedding(adapter)
+        return signature_from_config(cfg), adapter
 
     @staticmethod
     def _embedding_source_records(run: Any) -> dict[str, storage.EmbeddingSourceRecord]:
@@ -298,6 +295,8 @@ class LlamaIndexPipeline:
             run.set_candidate_storage(storage_dir)
 
         try:
+            if not is_nimi_worker():
+                await self._verify_embedding_connectivity()
             visual_candidates: list[Any] = []
             documents = await self.document_loader.load(
                 file_paths,
@@ -590,6 +589,8 @@ class LlamaIndexPipeline:
         plan = storage.resolve_add_storage_plan(kb_dir, signature)
 
         try:
+            if not is_nimi_worker():
+                await self._verify_embedding_connectivity()
             visual_candidates: list[Any] = []
             documents = await self.document_loader.load(
                 file_paths,

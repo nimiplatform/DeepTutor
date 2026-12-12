@@ -15,24 +15,21 @@ def test_estimate_spaces_captions_by_sentence() -> None:
     assert clip.audio is None
 
 
-def test_narrate_retains_timed_captions_when_nimi_speech_fails(monkeypatch) -> None:
-    async def ready():
-        return True
+def test_narrate_falls_back_to_captions_when_speech_fails(monkeypatch) -> None:
+    async def broken(text: str, voice: str) -> Clip:
+        raise RuntimeError("offline")
 
-    attempts = []
+    async def broken_settings(text: str) -> Clip:
+        raise RuntimeError("offline")
 
-    async def broken(text, *, voice):
-        attempts.append((text, voice))
-        raise RuntimeError("unavailable")
-
-    monkeypatch.setattr(narration, "_nimi_tts_ready", ready)
-    monkeypatch.setattr(narration, "_configured_voice", lambda lang: "selected")
-    monkeypatch.setattr(narration, "speak_with_settings", broken)
-    cache = {}
-    clips = asyncio.run(narration.narrate([NarrationLine("s1", "一句话。")], "zh", cache=cache))
-    assert attempts == [("一句话。", "selected")]
+    monkeypatch.setattr(narration, "_settings_provider", lambda: "offline-fixture")
+    monkeypatch.setattr(narration, "speak_with_settings", broken_settings)
+    monkeypatch.setattr(narration, "speak", broken)
+    monkeypatch.setattr(narration.importlib.util, "find_spec", lambda name: object())
+    cache: dict = {}
+    clips = asyncio.run(narration.narrate([NarrationLine("s1", "一句话。")], "zh", cache))
     assert clips["s1"].audio is None and clips["s1"].captions
-    assert cache["一句话。"] is clips["s1"]
+    assert "一句话。" in cache
 
 
 def test_voice_module_inlines_audio() -> None:
@@ -44,42 +41,69 @@ def test_voice_module_inlines_audio() -> None:
     assert module.count('"src"') == 1
 
 
-def test_narration_uses_the_nimi_voice_and_reuses_completed_clips(monkeypatch):
-    async def ready():
-        return True
+def _tts(monkeypatch, **config) -> None:
+    from types import SimpleNamespace
 
-    calls = []
+    from deeptutor.services.config import provider_runtime
 
-    async def synthesize(text, *, voice):
-        calls.append((text, voice))
-        return Clip(text, 30, [(0, text)], b"clip")
-
-    monkeypatch.setattr(narration, "_nimi_tts_ready", ready)
     monkeypatch.setattr(
-        "deeptutor.services.settings.interface_settings.get_ui_settings",
-        lambda: {"nimi_speech_voice": "chosen"},
+        provider_runtime, "resolve_tts_runtime_config", lambda: SimpleNamespace(**config)
     )
-    monkeypatch.setattr(narration, "speak_with_settings", synthesize)
-    cache = {}
-    for language in ("en", "zh"):
-        clips = asyncio.run(narration.narrate([NarrationLine("s1", "Hello")], language, cache=cache))
-        assert clips["s1"].audio == b"clip"
-    assert calls == [("Hello", "chosen")]
 
 
-def test_unconfigured_nimi_speech_keeps_captions_without_dispatch(monkeypatch):
-    async def unavailable():
-        return False
+def test_settings_edge_voice_is_used_for_its_language(monkeypatch) -> None:
+    _tts(monkeypatch, provider_name="edge", voice="en-US-AndrewMultilingualNeural")
+    assert narration._configured_voice("en") == "en-US-AndrewMultilingualNeural"
+    assert narration._configured_voice("zh") is None
 
-    from unittest.mock import AsyncMock
 
-    synthesize = AsyncMock()
-    monkeypatch.setattr(narration, "_nimi_tts_ready", unavailable)
-    monkeypatch.setattr(narration, "speak_with_settings", synthesize)
-    clips = asyncio.run(narration.narrate([NarrationLine("s1", "Welcome.")], "en"))
-    synthesize.assert_not_awaited()
-    assert clips["s1"].audio is None
-    assert clips["s1"].captions == [(0, "Welcome.")]
+def test_settings_edge_voice_matches_languages_beyond_zh_and_en(monkeypatch) -> None:
+    _tts(monkeypatch, provider_name="edge", voice="fr-FR-DeniseNeural")
+    assert narration._configured_voice("fr") == "fr-FR-DeniseNeural"
+    assert narration._configured_voice("en") is None
+
+    _tts(monkeypatch, provider_name="edge", voice="en-US-AndrewMultilingualNeural")
+    assert narration._configured_voice("fr") is None
+    assert narration._configured_voice("pt") is None
+
+
+def test_non_edge_tts_settings_keep_the_default_voice(monkeypatch) -> None:
+    _tts(monkeypatch, provider_name="openai", voice="alloy")
+    assert narration._configured_voice("en") is None
+
+
+def test_settings_tts_provider_is_used_before_edge(monkeypatch) -> None:
+    async def settings(text: str) -> Clip:
+        return Clip(text, 30, [(0, text)], b"SETTINGS")
+
+    async def edge(text: str, voice: str) -> Clip:
+        raise AssertionError("Edge must not be called when the Settings provider works")
+
+    monkeypatch.setattr(narration, "_settings_provider", lambda: "openai")
+    monkeypatch.setattr(narration, "speak_with_settings", settings)
+    monkeypatch.setattr(narration, "speak", edge)
+    clips = asyncio.run(narration.narrate([NarrationLine("s1", "One line.")], "en"))
+    assert clips["s1"].audio == b"SETTINGS"
+
+
+def test_settings_tts_failure_falls_back_to_edge(monkeypatch) -> None:
+    async def settings(text: str) -> Clip:
+        raise RuntimeError("provider down")
+
+    async def edge(text: str, voice: str) -> Clip:
+        return Clip(text, 30, [(0, text)], b"EDGE")
+
+    monkeypatch.setattr(narration, "_settings_provider", lambda: "openai")
+    monkeypatch.setattr(narration, "speak_with_settings", settings)
+    monkeypatch.setattr(narration, "speak", edge)
+    monkeypatch.setattr(narration.importlib.util, "find_spec", lambda name: object())
+    clips = asyncio.run(narration.narrate([NarrationLine("s1", "One line.")], "en"))
+    assert clips["s1"].audio == b"EDGE"
+
+
+def test_edge_settings_leave_narration_to_edge(monkeypatch) -> None:
+    _tts(monkeypatch, provider_name="edge", voice="en-US-AvaNeural")
+    assert narration._settings_provider() is None
 
 
 def test_settings_pcm_preserves_input_rate_and_channels(monkeypatch):

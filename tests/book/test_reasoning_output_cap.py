@@ -16,6 +16,7 @@ from deeptutor.book.inputs import IdeationContext
 from deeptutor.book.models import BookInputs, BookProposal
 
 
+@pytest.mark.usefixtures("nimi_worker")
 @pytest.mark.asyncio
 async def test_ideation_retries_capped_json_with_a_repairable_title(
     monkeypatch: pytest.MonkeyPatch,
@@ -42,6 +43,7 @@ async def test_ideation_retries_capped_json_with_a_repairable_title(
     assert efforts == [None, None]
 
 
+@pytest.mark.usefixtures("nimi_worker")
 @pytest.mark.asyncio
 async def test_source_exploration_retries_capped_queries_before_summarising(
     monkeypatch: pytest.MonkeyPatch,
@@ -80,6 +82,7 @@ async def test_source_exploration_retries_capped_queries_before_summarising(
     ]
 
 
+@pytest.mark.usefixtures("nimi_worker")
 @pytest.mark.asyncio
 async def test_spine_retries_capped_json_with_a_repairable_chapter(
     monkeypatch: pytest.MonkeyPatch,

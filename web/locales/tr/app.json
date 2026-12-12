@@ -6962,5 +6962,8 @@
   "mediaTask.status.canceled": "İptal edildi",
   "mediaTask.status.timeout": "Zaman aşımına uğradı",
   "mediaTask.status.failed": "Başarısız",
-  "Loading video lesson": "Video ders yükleniyor"
+  "Loading video lesson": "Video ders yükleniyor",
+  "Search and voice": "Arama ve ses",
+  "Indexing uses your current embedding model. Re-index if you change it.": "Dizin, geçerli gömme modelini kullanır. Modeli değiştirirseniz dizini yeniden oluşturun.",
+  "Check the embedding model using the Nimi button on the side.": "Yandaki Nimi düğmesinden gömme modelini kontrol edin."
 }

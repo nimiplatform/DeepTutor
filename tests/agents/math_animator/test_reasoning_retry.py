@@ -14,6 +14,7 @@ from deeptutor.agents.math_animator.agents.summary_agent import SummaryAgent
 from deeptutor.agents.math_animator.models import ConceptAnalysis, RenderResult, SceneDesign
 
 
+@pytest.mark.usefixtures("nimi_worker")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage", ["analysis", "design", "summary"])
 async def test_structured_manim_stage_retries_reasoning_only_response(

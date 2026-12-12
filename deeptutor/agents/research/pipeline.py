@@ -67,6 +67,7 @@ from deeptutor.core.trace import (
     merge_trace_metadata,
     new_call_id,
 )
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.runtime.agentic import (
     DispatchOutcome,
     LabeledStepResult,
@@ -679,7 +680,7 @@ class ResearchPipeline:
         # tell the report is partial (issue #595).
         incomplete = [rb for rb in researched if rb.block.status != TopicStatus.COMPLETED]
         completed_blocks = [rb for rb in researched if rb.block.status == TopicStatus.COMPLETED]
-        if not completed_blocks:
+        if not completed_blocks and (researched or is_nimi_worker()):
             failure = next((rb.failure for rb in incomplete if rb.failure is not None), None)
             if failure is not None:
                 raise failure

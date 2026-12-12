@@ -65,7 +65,8 @@ import ComposerResources, {
   type ComposerResourceItem,
 } from "./ComposerResources";
 import KnowledgeSelector from "./KnowledgeSelector";
-import { NimiModelButton } from "@/components/settings/NimiModelSettings";
+import { isNimiApp } from "@/lib/nimi/carrier";
+import ModelSelector from "./ModelSelector";
 import styles from "./ChatComposer.module.css";
 import { ComposerTray, type TrayCreate, type TrayMode } from "./ComposerTray";
 import type { AnswerModeProps, PartnerLinkProps } from "./AnswerModeMenu";
@@ -1364,10 +1365,20 @@ export default memo(function ChatComposer({
     });
   }
 
-  const trayEndContent = modelSelectorInTray ? (
+  const trayEndContent = modelSelectorInTray && !isNimiApp ? (
     <div className="dt-tray-menu is-end flex min-w-0 items-center gap-0.5">
       {trayEnd}
-      <NimiModelButton />
+      <ModelSelector
+        compact
+        options={llmOptions}
+        activeDefault={activeLLMDefault}
+        value={llmSelection}
+        loading={llmOptionsLoading}
+        error={llmOptionsError}
+        onChange={handleSelectLLM}
+        onSelectReasoning={handleSelectModelReasoning}
+        onRefresh={onRefreshLLMOptions}
+      />
     </div>
   ) : trayEnd;
   const composerAnswers = attachments.flatMap((file, index) => {
@@ -1737,7 +1748,18 @@ export default memo(function ChatComposer({
               </div>
 
               <div className={styles.actions}>
-                {!modelSelectorInTray && <NimiModelButton />}
+                {!isNimiApp && !modelSelectorInTray ? (
+                  <ModelSelector
+                    options={llmOptions}
+                    activeDefault={activeLLMDefault}
+                    value={llmSelection}
+                    loading={llmOptionsLoading}
+                    error={llmOptionsError}
+                    onChange={handleSelectLLM}
+                    onSelectReasoning={handleSelectModelReasoning}
+                    onRefresh={onRefreshLLMOptions}
+                  />
+                ) : null}
 
                 {contextBudget ? <ContextBudgetChip budget={contextBudget} /> : null}
 
@@ -1829,7 +1851,7 @@ export default memo(function ChatComposer({
             </div>
           </div>
         </div>
-        {trayMode || (resourceCatalog && resourceSelection && onResourceSelectionChange) || trayCreate || answerMode || partnerLinks || trayEnd || modelSelectorInTray ? (
+        {trayMode || (resourceCatalog && resourceSelection && onResourceSelectionChange) || trayCreate || answerMode || partnerLinks || trayEnd || (modelSelectorInTray && !isNimiApp) ? (
           <ComposerTray
             controls={controls}
             placement={hasMessages || docked ? "up" : "down"}

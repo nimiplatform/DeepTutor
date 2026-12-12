@@ -38,6 +38,7 @@ from typing import Protocol, runtime_checkable
 from urllib.parse import quote
 
 from deeptutor.services.config import load_system_settings
+from deeptutor.services.file_io import windows_io_path
 from deeptutor.services.path_service import get_path_service
 from deeptutor.utils.filenames import fit_filename_bytes, safe_filename
 
@@ -147,13 +148,19 @@ class LocalDiskAttachmentStore:
         """
         session_dir = self._session_dir(session_id)
         raw_candidate = session_dir / name
+        root = self._root
+        # Keep normal paths for workspace-relative links. Long filenames need
+        # the extended prefix for the entire lookup, including the symlink check.
+        if os.name == "nt" and len(str(raw_candidate.absolute())) >= 260:
+            raw_candidate = windows_io_path(raw_candidate)
+            root = windows_io_path(root)
         if session_dir.is_symlink() or raw_candidate.is_symlink():
             return None
         # Resolve the candidate even if it doesn't exist yet — prevents a
         # symlink-based attack that would point outside the root once created.
         candidate = raw_candidate.resolve()
         try:
-            candidate.relative_to(self._root.resolve())
+            candidate.relative_to(root.resolve())
         except ValueError:
             return None
         return candidate
@@ -232,7 +239,7 @@ class LocalDiskAttachmentStore:
     @staticmethod
     def _delete_attachment_sync(session_dir: Path, attachment_id: str) -> None:
         prefix = f"{attachment_id}_"
-        for entry in session_dir.iterdir():
+        for entry in windows_io_path(session_dir).iterdir():
             if entry.name.startswith(prefix):
                 try:
                     entry.unlink()

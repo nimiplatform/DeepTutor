@@ -7,6 +7,9 @@ from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
 
+from deeptutor.nimi import is_nimi_worker
+from deeptutor.services.config import resolve_embedding_runtime_config
+
 
 @dataclass
 class EmbeddingConfig:
@@ -52,11 +55,74 @@ def embedding_config_scope(config: EmbeddingConfig):
 def get_embedding_config(
     selection: dict | None = None, *, catalog: dict | None = None
 ) -> EmbeddingConfig:
-    """Execution selection belongs to the current App AIConfig."""
+    """Load embedding config from provider runtime resolver."""
+    if is_nimi_worker():
+        if selection is None and catalog is None and _scoped_config.get() is not None:
+            return _scoped_config.get()
+        if selection is not None:
+            raise ValueError("Use the Nimi button on the side to choose an embedding model.")
+        return EmbeddingConfig(
+            model="text.embed", api_key="", binding="nimi", provider_name="nimi", provider_mode="nimi"
+        )
+
     if selection is None and catalog is None and _scoped_config.get() is not None:
         return _scoped_config.get()
     if selection is not None:
-        raise ValueError("Configure embeddings through Nimi App AIConfig.")
+        from deeptutor.services.config import get_model_catalog_service
+
+        catalog = deepcopy(catalog if catalog is not None else get_model_catalog_service().load())
+        service = catalog.get("services", {}).get("embedding", {})
+        profile = next(
+            (p for p in service.get("profiles", []) if p.get("id") == selection.get("profile_id")),
+            None,
+        )
+        model = next(
+            (
+                m
+                for m in (profile or {}).get("models", [])
+                if m.get("id") == selection.get("model_id")
+            ),
+            None,
+        )
+        if profile is None or model is None:
+            raise ValueError(
+                "The embedding model bound to this knowledge base was deleted. Select another embedding model to re-index it."
+            )
+        service["active_profile_id"] = profile["id"]
+        service["active_model_id"] = model["id"]
+    resolved = (
+        resolve_embedding_runtime_config(catalog=catalog)
+        if catalog is not None
+        else resolve_embedding_runtime_config()
+    )
+
+    if not resolved.model:
+        raise ValueError("Embedding model not set. Configure it in Settings > Embedding models.")
+
+    if not resolved.effective_url:
+        raise ValueError(
+            "No effective embedding endpoint resolved. Please configure base_url/host for the active profile."
+        )
+
+    if resolved.provider_mode != "local" and not resolved.api_key:
+        raise ValueError(
+            "Embedding API key not set. Configure the active profile in "
+            "Settings > Embedding models."
+        )
+
     return EmbeddingConfig(
-        model="text.embed", api_key="", binding="nimi", provider_name="nimi", provider_mode="nimi"
+        model=resolved.model,
+        api_key=resolved.api_key,
+        base_url=resolved.base_url,
+        effective_url=resolved.effective_url,
+        binding=resolved.binding,
+        provider_name=resolved.provider_name,
+        provider_mode=resolved.provider_mode,
+        api_version=resolved.api_version,
+        extra_headers=resolved.extra_headers,
+        dim=resolved.dimension,
+        send_dimensions=resolved.send_dimensions,
+        request_timeout=max(1, resolved.request_timeout),
+        batch_size=max(1, resolved.batch_size),
+        batch_delay=max(0.0, resolved.batch_delay),
     )

@@ -71,6 +71,7 @@ from deeptutor.multi_user.knowledge_access import (
 from deeptutor.multi_user.knowledge_access import (
     list_visible_knowledge_bases as list_visible_kb_access,
 )
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.services.config import PROJECT_ROOT, load_config_with_main
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.rag.factory import (
@@ -890,6 +891,12 @@ def _resolve_embedding_form(value, provider: str, entry: dict | None = None):
     from deeptutor.services.rag.embedding_binding import EMBEDDING_PROVIDERS, default_selection
 
     value = value if isinstance(value, str) else ""
+    if is_nimi_worker():
+        if value:
+            raise HTTPException(status_code=400, detail="Choose the embedding model in Nimi before indexing.")
+        # The index operation captures the active embedding space. A provider
+        # profile stored by the standalone editor cannot select a model here.
+        return None, None
     if provider not in EMBEDDING_PROVIDERS:
         if value:
             raise HTTPException(
@@ -4366,7 +4373,6 @@ async def reindex_knowledge_base(
                 "noop": True,
             }
         if provider_uses_embedding_versions(kb_provider):
-            from deeptutor.services.embedding.config import get_embedding_config
             from deeptutor.services.rag.embedding_signature import (
                 current_nimi_embedding_signature,
                 signature_from_config,
@@ -4378,7 +4384,7 @@ async def reindex_knowledge_base(
 
             if embedding_config:
                 signature = signature_from_config(embedding_config)
-            elif getattr(get_embedding_config(), "binding", None) == "nimi":
+            elif is_nimi_worker():
                 signature = await current_nimi_embedding_signature()
             else:
                 signature = signature_from_embedding_config()

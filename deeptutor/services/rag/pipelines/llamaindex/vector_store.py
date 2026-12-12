@@ -41,6 +41,8 @@ from llama_index.core import StorageContext, load_index_from_storage
 from llama_index.core.vector_stores.simple import DEFAULT_VECTOR_STORE, NAMESPACE_SEP
 import numpy as np
 
+from deeptutor.nimi import is_nimi_worker
+
 from .config import HNSW_VECTOR_INDEX, VectorIndexConfig
 
 logger = logging.getLogger(__name__)
@@ -345,7 +347,9 @@ def load_index(storage_dir: Path) -> Any:
     meta_path = storage_dir / "meta.json"
     if meta_path.is_file():
         metadata = json.loads(meta_path.read_text(encoding="utf-8"))
-        if metadata.get("binding") == "nimi" or get_embedding_config().binding == "nimi":
+        if metadata.get("binding") == "nimi" or is_nimi_worker():
+            if not is_nimi_worker():
+                raise ValueError("This index uses a Nimi embedding space. Open it in the DeepTutor App.")
             if not metadata.get("space_id"):
                 raise ValueError(
                     "This index has no Nimi embedding space. Re-index it before retrieval."
@@ -362,7 +366,7 @@ def load_index(storage_dir: Path) -> Any:
     else:
         active = current_embedding()
         active_cfg = getattr(getattr(active, "_client", None), "config", None)
-        if get_embedding_config().binding == "nimi":
+        if is_nimi_worker():
             if active_cfg is None or not getattr(active_cfg, "space_id", None):
                 raise ValueError(
                     "This index has no Nimi embedding space. Re-index it before retrieval."

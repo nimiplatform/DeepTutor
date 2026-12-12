@@ -1,15 +1,41 @@
-"""Nimi-backed embedding consumption; indexes remain owned by DeepTutor."""
+"""Unified embedding client backed by normalized provider runtime config."""
 
 from __future__ import annotations
 
-import asyncio
+from contextlib import asynccontextmanager
 import logging
+import threading
 from typing import Any, Dict, List, Optional
 
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.nimi.transport import get_transport
+from deeptutor.services.config.embedding_endpoint import (
+    redact_embedding_endpoint_for_display,
+)
+from deeptutor.services.config.provider_runtime import (
+    EMBEDDING_PROVIDERS,
+    embedding_endpoint_validation_error,
+)
 
+from .adapters import ADAPTER_BACKENDS, BaseEmbeddingAdapter, EmbeddingRequest
 from .config import EmbeddingConfig, get_embedding_config
 from .validation import validate_embedding_batch
+
+
+def _resolve_adapter_class(binding: str) -> type[BaseEmbeddingAdapter]:
+    provider = (binding or "").strip().lower()
+    spec = EMBEDDING_PROVIDERS.get(provider)
+    if spec is None:
+        supported = sorted(EMBEDDING_PROVIDERS.keys())
+        raise ValueError(
+            f"Unknown embedding binding: '{binding}'. Supported: {', '.join(supported)}"
+        )
+    cls = ADAPTER_BACKENDS.get(spec.adapter)
+    if cls is None:
+        raise ValueError(
+            f"No adapter registered for backend '{spec.adapter}' (binding='{binding}')"
+        )
+    return cls
 
 
 def embedding_batches(texts: list[str]) -> list[list[str]]:
@@ -34,13 +60,88 @@ def embedding_batches(texts: list[str]) -> list[list[str]]:
     return batches
 
 
-# @nimi-authority: rule.nimi.runtime.ai-provider.embedding-retrieval-purpose
 class EmbeddingClient:
+    """Unified embedding client for RAG and retrieval services."""
+
+    # 全局发帖节流：KB reindex 时 LlamaIndex 用线程池并发调 embedding，
+    # 每个线程经 _run_in_new_loop 跑独立 event loop——asyncio.Lock 绑定
+    # 创建时的 loop，跨 loop 既不互斥还会挂死。必须用线程级锁。
+    _spacing_lock: Any = None
+    _last_request_monotonic: float = 0.0
+    _thread_guard = threading.Lock()
+
+    @classmethod
+    def _global_spacing_lock(cls):
+        with cls._thread_guard:
+            if cls._spacing_lock is None:
+                cls._spacing_lock = threading.Lock()
+        return cls._spacing_lock
+
+    @staticmethod
+    @asynccontextmanager
+    async def _hold_spacing_lock():
+        """Acquire the cross-thread lock without blocking the current loop."""
+        import asyncio
+
+        lock = EmbeddingClient._global_spacing_lock()
+        while not lock.acquire(blocking=False):
+            await asyncio.sleep(0.05)
+        try:
+            yield
+        finally:
+            lock.release()
+
+    async def _wait_for_request_slot(self) -> None:
+        """Space request starts across threads/loops without serializing HTTP.
+
+        Text and multimodal calls share the same clock. No delay means no
+        throttling; adapters still enforce their own concurrency/retry policy.
+        """
+        import asyncio
+        from time import monotonic
+
+        delay = self.config.batch_delay
+        if delay <= 0:
+            return
+        async with EmbeddingClient._hold_spacing_lock():
+            # Event loops may wake timers one clock tick early on Windows.
+            while (remaining := delay - (monotonic() - EmbeddingClient._last_request_monotonic)) > 0:
+                await asyncio.sleep(remaining)
+            EmbeddingClient._last_request_monotonic = monotonic()
+
     def __init__(self, config: Optional[EmbeddingConfig] = None):
         self.config = config or get_embedding_config()
         self.logger = logging.getLogger(__name__)
-        if self.config.binding != "nimi":
-            raise ValueError("Configure embeddings through Nimi App AIConfig.")
+        if is_nimi_worker():
+            if self.config.binding != "nimi":
+                raise ValueError("Use the Nimi button on the side to choose an embedding model.")
+            return
+        endpoint = self.config.effective_url or self.config.base_url
+        problem = embedding_endpoint_validation_error(self.config.binding, endpoint)
+        if problem:
+            displayed_endpoint = redact_embedding_endpoint_for_display(endpoint)
+            raise ValueError(
+                f"{problem} Current Settings endpoint is {displayed_endpoint!r}. "
+                "DeepTutor sends embedding requests to the Settings URL exactly; "
+                "update the visible Endpoint URL instead of relying on hidden path appending."
+            )
+        adapter_class = _resolve_adapter_class(self.config.binding)
+        self.adapter = adapter_class(
+            {
+                "api_key": self.config.api_key,
+                "base_url": self.config.effective_url or self.config.base_url,
+                "api_version": self.config.api_version,
+                "model": self.config.model,
+                "dimensions": self.config.dim,
+                "send_dimensions": self.config.send_dimensions,
+                "request_timeout": self.config.request_timeout,
+                "extra_headers": self.config.extra_headers or {},
+            }
+        )
+        self.logger.info(
+            f"Initialized embedding client with {self.config.binding} adapter "
+            f"(model: {self.config.model}, dimensions: {self.config.dim})"
+        )
 
     async def probe_space(self) -> tuple[str, int]:
         result = await get_transport().request(
@@ -51,7 +152,7 @@ class EmbeddingClient:
         )
         return result["spaceId"], len(vectors[0])
 
-    async def embed(
+    async def _embed_nimi(
         self,
         texts: List[str],
         progress_callback=None,
@@ -91,15 +192,207 @@ class EmbeddingClient:
                 progress_callback(number, len(batches))
         return vectors
 
-    def supports_multimodal_contents(self) -> bool:
-        return False
+    async def embed(
+        self,
+        texts: List[str],
+        progress_callback=None,
+        *,
+        input_type: str | None = None,
+    ) -> List[List[float]]:
+        """Embed text batches, optionally identifying their retrieval role."""
+        if is_nimi_worker():
+            return await self._embed_nimi(texts, progress_callback, input_type=input_type)
 
-    async def embed_contents(self, contents: List[Dict[str, Any]], **kwargs) -> List[List[float]]:
-        raise ValueError(
-            "Image embedding is not admitted by the selected Nimi text.embed contract. No image input has been dropped."
+        if not texts:
+            return []
+
+        # Only adapters that opted in receive the role. Forwarding it to every
+        # backend would change the request Jina has always sent (no `task`) and
+        # silently invalidate the indexes built from it.
+        role = input_type if getattr(self.adapter, "SUPPORTS_INPUT_TYPE", False) else None
+
+        # Clamp configured batch size against the provider's per-request item
+        # cap. SiliconFlow Qwen3 family caps at 32; DashScope at 20; others
+        # have generous defaults. Without this clamp, indexing a doc with many
+        # chunks fails on the second batch even when "Test connection" passes.
+        spec = EMBEDDING_PROVIDERS.get(self.config.binding)
+        provider_max = spec.max_batch_items if spec else 256
+        batch_size = max(1, min(self.config.batch_size, provider_max))
+        if batch_size < self.config.batch_size:
+            self.logger.info(
+                f"Clamped batch_size {self.config.batch_size} -> {batch_size} "
+                f"(provider '{self.config.binding}' max={provider_max})"
+            )
+        all_embeddings: List[List[float]] = []
+        expected_dim: int | None = None
+
+        total_batches = (len(texts) + batch_size - 1) // batch_size
+        for i, start in enumerate(range(0, len(texts), batch_size)):
+            batch = texts[start : start + batch_size]
+            request = EmbeddingRequest(
+                texts=batch,
+                model=self.config.model,
+                dimensions=self.config.dim or None,
+                input_type=role,
+            )
+            try:
+                await self._wait_for_request_slot()
+                response = await self.adapter.embed(request)
+            except Exception as exc:
+                # Capture batch context so the task log stream / KB diagnostics
+                # show actionable info instead of a bare exception string.
+                import traceback
+
+                first_chunk_chars = len(batch[0]) if batch else 0
+                longest_chunk_chars = max((len(t) for t in batch), default=0)
+                self.logger.error(
+                    f"Embedding batch failed "
+                    f"(binding={self.config.binding}, model={self.config.model}, "
+                    f"batch_index={i + 1}/{total_batches}, batch_items={len(batch)}, "
+                    f"first_chunk_chars={first_chunk_chars}, "
+                    f"longest_chunk_chars={longest_chunk_chars}): {exc}\n"
+                    f"{traceback.format_exc()}"
+                )
+                raise
+            validated = validate_embedding_batch(
+                response.embeddings,
+                expected_count=len(batch),
+                binding=self.config.binding,
+                model=self.config.model,
+                batch_index=i + 1,
+                total_batches=total_batches,
+                start_index=start,
+            )
+            batch_dim = len(validated[0]) if validated else 0
+            if expected_dim is None:
+                expected_dim = batch_dim
+            elif batch_dim != expected_dim:
+                raise ValueError(
+                    "Embedding provider returned inconsistent vector dimensions "
+                    f"across batches (binding={self.config.binding}, "
+                    f"model={self.config.model}): expected {expected_dim}, "
+                    f"got {batch_dim} in batch {i + 1}/{total_batches}. "
+                    "Use a single embedding model/dimension and re-index the knowledge base."
+                )
+
+            all_embeddings.extend(validated)
+
+            # Report progress after each batch
+            if progress_callback:
+                try:
+                    progress_callback(i + 1, total_batches)
+                except Exception as exc:
+                    # Progress feedback is best-effort: never fail the embedding
+                    # run, but never lose the failure silently either — index
+                    # progress would read as stalled with no trace why.
+                    self.logger.warning(
+                        f"Embedding progress callback failed "
+                        f"(batch {i + 1}/{total_batches}): {exc}",
+                        exc_info=True,
+                    )
+
+        self.logger.debug(
+            f"Generated {len(all_embeddings)} embeddings using "
+            f"{self.config.binding} (batch_size={batch_size})"
         )
+        return all_embeddings
+
+    def supports_multimodal_contents(self) -> bool:
+        """Return whether the configured adapter/model accepts multimodal contents."""
+        if is_nimi_worker():
+            return False
+
+        try:
+            info = self.adapter.get_model_info()
+            if "multimodal" in info:
+                return bool(info.get("multimodal"))
+        except Exception:
+            pass
+
+        spec = EMBEDDING_PROVIDERS.get(self.config.binding)
+        return bool(spec and spec.multimodal)
+
+    async def embed_contents(
+        self,
+        contents: List[Dict[str, Any]],
+        *,
+        progress_callback=None,
+    ) -> List[List[float]]:
+        """Embed provider-agnostic multimodal content items.
+
+        ``contents`` uses the same simple contract as ``EmbeddingRequest``:
+        ``[{"text": "..."}, {"image": "data:...|url"}, {"video": "..."}]``.
+        All batches in one call must return the same vector dimension.
+        """
+        if is_nimi_worker():
+            raise ValueError(
+                "Image embedding is not admitted by the selected Nimi text.embed contract. No image input has been dropped."
+            )
+
+        if not contents:
+            return []
+        if not self.supports_multimodal_contents():
+            raise ValueError(
+                "Configured embedding provider/model does not support multimodal contents."
+            )
+
+        spec = EMBEDDING_PROVIDERS.get(self.config.binding)
+        provider_max = spec.max_batch_items if spec else 256
+        batch_size = max(1, min(self.config.batch_size, provider_max))
+        all_embeddings: List[List[float]] = []
+        total_batches = (len(contents) + batch_size - 1) // batch_size
+        expected_dim: int | None = None
+
+        for i, start in enumerate(range(0, len(contents), batch_size)):
+            batch = contents[start : start + batch_size]
+            request = EmbeddingRequest(
+                texts=[],
+                model=self.config.model,
+                dimensions=self.config.dim or None,
+                contents=batch,
+                enable_fusion=False,
+            )
+            await self._wait_for_request_slot()
+            response = await self.adapter.embed(request)
+            validated = validate_embedding_batch(
+                response.embeddings,
+                expected_count=len(batch),
+                binding=self.config.binding,
+                model=self.config.model,
+                batch_index=i + 1,
+                total_batches=total_batches,
+                start_index=start,
+            )
+            batch_dim = len(validated[0]) if validated else 0
+            if expected_dim is None:
+                expected_dim = batch_dim
+            elif batch_dim != expected_dim:
+                raise ValueError(
+                    "Embedding provider returned inconsistent vector dimensions "
+                    f"across batches (binding={self.config.binding}, "
+                    f"model={self.config.model}): expected {expected_dim}, "
+                    f"got {batch_dim} in batch {i + 1}/{total_batches}. "
+                    "Use a single embedding model/dimension and re-index the knowledge base."
+                )
+            all_embeddings.extend(validated)
+
+            if progress_callback:
+                try:
+                    progress_callback(i + 1, total_batches)
+                except Exception as exc:
+                    # Same contract as embed(): log and continue, so a broken
+                    # progress sink cannot stall multimodal indexing invisibly.
+                    self.logger.warning(
+                        f"Embedding progress callback failed "
+                        f"(batch {i + 1}/{total_batches}): {exc}",
+                        exc_info=True,
+                    )
+
+        return all_embeddings
 
     def embed_sync(self, texts: List[str]) -> List[List[float]]:
+        import asyncio
+
         try:
             asyncio.get_running_loop()
         except RuntimeError:
@@ -112,13 +405,21 @@ class EmbeddingClient:
             return future.result()
 
 
-_client: EmbeddingClient | None = None
+_client: Optional[EmbeddingClient] = None
 
 
 def get_embedding_client(config: Optional[EmbeddingConfig] = None) -> EmbeddingClient:
-    # A captured space belongs to one index operation, never a global mutable
-    # client that concurrent KB requests could silently replace.
-    return EmbeddingClient(config)
+    if is_nimi_worker():
+        return EmbeddingClient(config)
+
+    global _client
+    resolved_config = config or get_embedding_config()
+    client = _client
+    if client is None or client.config != resolved_config:
+        client = EmbeddingClient(resolved_config)
+        _client = client
+    # Each caller retains its own client even if another worker changes the cache.
+    return client
 
 
 def reset_embedding_client() -> None:

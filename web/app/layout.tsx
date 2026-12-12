@@ -90,7 +90,7 @@ export default function RootLayout({
           <WebBoundary>{children}</WebBoundary>
         ) : (
           <AppShellProvider>
-            <DesktopShellMount />
+            {process.env.NEXT_PUBLIC_NIMI_CARRIER === "desktop" && <DesktopShellMount />}
             <SettingsReturnTracker />
             <WorkspaceNavigation />
             <MotionProvider>

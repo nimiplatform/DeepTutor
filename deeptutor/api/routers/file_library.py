@@ -17,7 +17,6 @@ each user sees only their own files.
 from __future__ import annotations
 
 import logging
-import mimetypes
 
 from fastapi import (
     APIRouter,
@@ -32,6 +31,7 @@ from fastapi.responses import FileResponse
 from deeptutor.api.routers.auth import require_auth
 from deeptutor.services.auth import TokenPayload
 from deeptutor.services.storage import file_library as _fl
+from deeptutor.utils.document_mime import document_mime_type
 
 logger = logging.getLogger(__name__)
 
@@ -41,11 +41,6 @@ router = APIRouter()
 def _get_store():
     """Resolve the store at call time so tests can monkey-patch ``_fl``."""
     return _fl.get_file_library_store()
-
-
-def _mime_type(filename: str) -> str:
-    mt, _ = mimetypes.guess_type(filename)
-    return mt or "application/octet-stream"
 
 
 # ── endpoints ──────────────────────────────────────────────────────────────
@@ -118,7 +113,7 @@ async def download_library_file(
     if path is None or not path.is_file():
         raise HTTPException(status_code=404, detail="File not found on disk")
 
-    media_type = _mime_type(entry["filename"])
+    media_type = document_mime_type(entry["filename"])
     return FileResponse(
         path,
         media_type=media_type,

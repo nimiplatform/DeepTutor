@@ -324,6 +324,7 @@ class TestBuildHistory:
 
 
 class TestSelectRecentMessages:
+    @pytest.mark.usefixtures("nimi_worker")
     def test_oversized_completed_report_is_summarized_instead_of_starving_new_evidence(self):
         builder = ContextBuilder(store=MagicMock())
         messages = [

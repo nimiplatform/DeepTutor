@@ -371,6 +371,9 @@ async def test_get_last_message_reads_only_one_row(fake_pb, monkeypatch, role) -
         await store.add_message(other["id"], "assistant", "another session")
 
         messages = fake_pb.collection("messages")
+        # The query selects by creation time. Several writes can share one clock tick.
+        for created, row in enumerate(messages._rows, start=1):
+            row.msg_created_at = float(created)
         original_get_list = messages.get_list
         reads = []
 

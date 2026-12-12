@@ -1,6 +1,6 @@
 "use client";
 import { useTranslation } from "react-i18next";
-import { NimiModelSettings } from "@/components/settings/NimiModelSettings";
+import { ModelsWorkspace } from "@/components/settings/ModelsWorkspace";
 import { SettingsPageHeader } from "@/components/settings/shared";
 export default function SttSettingsPage() {
   const { t } = useTranslation();
@@ -9,10 +9,10 @@ export default function SttSettingsPage() {
       <SettingsPageHeader
         title={t("settings.serviceConfig.voiceServices")}
         description={t(
-          "Transcribe microphone recordings with the speech model selected in Nimi.",
+          "Manage speech synthesis and transcription models using saved providers.",
         )}
       />
-      <NimiModelSettings capability="audio.transcribe" />
+      <ModelsWorkspace page="voice" initialService="stt" />
     </div>
   );
 }

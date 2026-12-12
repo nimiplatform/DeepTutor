@@ -1,5 +1,6 @@
 'use client'
 
+import { isNimiApp } from '@/lib/nimi/carrier'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ProviderIcon from '@/components/common/ProviderIcon'
@@ -71,7 +72,7 @@ export function AddProviderPanel({
   const { t, i18n } = useTranslation()
   const uiLanguage = i18n?.resolvedLanguage ?? i18n?.language ?? 'en'
   const radioName = useId()
-  const [filter, setFilter] = useState<string>('all')
+  const [filter, setFilter] = useState<string>(isNimiApp ? 'search' : 'all')
   const [query, setQuery] = useState('')
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
@@ -120,7 +121,7 @@ export function AddProviderPanel({
         aria-label={t('settings.providerServices.filter')}
         className="flex flex-wrap gap-1.5"
       >
-        {FILTERS.map(item => (
+        {FILTERS.filter(item => !isNimiApp || item === 'search').map(item => (
           <button
             type="button"
             key={item}

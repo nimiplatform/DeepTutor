@@ -16,6 +16,7 @@ import wave
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from deeptutor.capabilities.audio_overview.request_config import AudioOverviewRequestConfig
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.utils.json_parser import parse_json_response
 
 
@@ -417,26 +418,46 @@ class AudioOverviewPipeline:
         host_voice = request_config.host_voice
         expert_voice = request_config.expert_voice
         if self._speech_func is None and (host_voice is None or expert_voice is None):
-            from deeptutor.nimi.media import MediaError, preset_voice_ids
-            from deeptutor.services.settings.interface_settings import get_ui_settings
+            if is_nimi_worker():
+                from deeptutor.nimi.media import MediaError, preset_voice_ids
+                from deeptutor.services.settings.interface_settings import get_ui_settings
 
-            try:
-                choices = await preset_voice_ids()
-            except MediaError as exc:
-                raise AudioOverviewError(str(exc)) from exc
-            saved_voice = str(get_ui_settings().get("nimi_speech_voice") or "").strip()
-            if not host_voice:
-                host_voice = (
-                    saved_voice
-                    if saved_voice and (not choices or saved_voice in choices)
-                    else (choices[0] if choices else "")
+                try:
+                    choices = await preset_voice_ids()
+                except MediaError as exc:
+                    raise AudioOverviewError(str(exc)) from exc
+                saved_voice = str(get_ui_settings().get("nimi_speech_voice") or "").strip()
+                if not host_voice:
+                    host_voice = (
+                        saved_voice
+                        if saved_voice and (not choices or saved_voice in choices)
+                        else (choices[0] if choices else "")
+                    )
+                if not expert_voice:
+                    expert_voice = next((v for v in choices if v != host_voice), "")
+                if not host_voice or not expert_voice or host_voice == expert_voice:
+                    raise AudioOverviewError(
+                        "Use the Nimi button on the side to choose a speech model with two distinct voices."
+                    )
+            else:
+                from deeptutor.services.config.provider_runtime import resolve_tts_runtime_config
+                from deeptutor.services.voice.options import voice_model_options
+
+                tts = resolve_tts_runtime_config()
+                choices = voice_model_options(tts.provider_name, "tts", tts.model).get("voices", [])
+                host_voice = host_voice or tts.voice
+                expert_voice = expert_voice or next(
+                    (str(item["id"]) for item in choices if str(item["id"]) != host_voice),
+                    None,
                 )
-            if not expert_voice:
-                expert_voice = next((v for v in choices if v != host_voice), "")
-            if choices and (not host_voice or not expert_voice):
-                raise AudioOverviewError(
-                    "Select a speech model with at least two preset voices in Nimi App AIConfig, or pass distinct host and expert voices."
-                )
+                # Providers without live voice discovery report no choices, so the
+                # catalog's own voices are the only way to pick a second speaker.
+                expert_voice = expert_voice or (tts.expert_voice or None)
+                host_voice = host_voice or (tts.expert_voice or None)
+                if not host_voice or not expert_voice or host_voice == expert_voice:
+                    raise AudioOverviewError(
+                        "Configure distinct host and expert voices for the active TTS model."
+                    )
         else:
             host_voice = host_voice or "host"
             expert_voice = expert_voice or "expert"

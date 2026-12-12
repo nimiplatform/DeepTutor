@@ -2,7 +2,9 @@
 
 import { useTranslation } from "react-i18next";
 
-import { NimiModelSettings } from "@/components/settings/NimiModelSettings";
+import { isNimiApp } from "@/lib/nimi/carrier";
+import { ProvidersWorkspace } from "@/components/settings/ProvidersWorkspace";
+import { ModelSectionGuideBanner } from "@/components/settings/ModelSectionGuideBanner";
 import { SettingsPageHeader } from "@/components/settings/shared";
 
 export default function ConnectionsSettingsPage() {
@@ -11,11 +13,12 @@ export default function ConnectionsSettingsPage() {
     <div>
       <SettingsPageHeader
         title={t("Providers")}
-        description={t(
-          "Text, retrieval, speech, image and video models are managed by Nimi for this app. Configure search credentials in Search settings.",
-        )}
+        description={isNimiApp
+          ? t("Configure and test search engines using saved providers.")
+          : t("Manage provider names, URLs, and credentials. Configure models on their own pages.")}
       />
-      <NimiModelSettings />
+      {!isNimiApp && <ModelSectionGuideBanner kind="connections" />}
+      <ProvidersWorkspace />
     </div>
   );
 }

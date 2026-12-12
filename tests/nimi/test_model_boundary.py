@@ -231,3 +231,45 @@ async def test_memory_model_failure_is_not_replayed_or_saved_as_an_empty_edit(mo
         )
     assert raised.value is failure
     assert events[-1]["stage"] == "llm_io_end" and events[-1]["error"]
+
+def test_worker_refuses_provider_overrides_before_any_network_request():
+    from deeptutor.nimi import is_nimi_worker
+    from deeptutor.services.config.provider_runtime import resolve_llm_runtime_config
+    from deeptutor.services.llm.exceptions import LLMConfigError
+    from deeptutor.services.llm.factory import _resolve_call_config
+
+    assert is_nimi_worker()
+    assert resolve_llm_runtime_config().binding == "nimi"
+    with pytest.raises(LLMConfigError, match="Nimi"):
+        _resolve_call_config(
+            model="other", api_key=None, base_url=None, api_version=None, binding=None,
+            extra_headers=None, reasoning_effort=None,
+        )
+    with pytest.raises(ValueError, match="Nimi"):
+        EmbeddingClient(EmbeddingConfig(model="other", api_key=""))
+
+
+def test_workspace_indexing_does_not_forward_stale_provider_profiles():
+    from fastapi import HTTPException
+
+    from deeptutor.api.routers.knowledge import _resolve_embedding_form
+
+    previous = {"profile_id": "previous", "model_id": "previous"}
+    assert _resolve_embedding_form("", "llamaindex", {"embedding_selection": previous}) == (None, None)
+    with pytest.raises(HTTPException) as failure:
+        _resolve_embedding_form(json.dumps(previous), "llamaindex")
+    assert failure.value.status_code == 400
+
+
+@pytest.mark.real_llm_resolver
+@pytest.mark.asyncio
+async def test_disconnected_worker_never_uses_a_catalog_chain(monkeypatch):
+    from deeptutor.services.llm import factory
+    from deeptutor.services.llm.exceptions import LLMProviderError
+
+    def forbidden_chain():
+        pytest.fail("A supervised turn must never switch to a catalog provider.")
+
+    monkeypatch.setattr(factory, "chain_configured", forbidden_chain)
+    with pytest.raises(LLMProviderError):
+        await factory.complete("Disconnected session")

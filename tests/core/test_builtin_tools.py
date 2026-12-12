@@ -137,6 +137,12 @@ async def test_exec_tool_reports_missing_artifacts_after_success(
     assert result.metadata["artifacts"] == []
 
 
+def _assert_python_command(command: str) -> None:
+    executable = "python" if sys.platform == "win32" else "python3"
+    assert command.startswith(f"{executable} {Path('.deeptutor/exec_calls/python_')}")
+    assert command.endswith(str(Path("main.py")))
+
+
 @pytest.mark.asyncio
 async def test_exec_tool_runs_python_source_by_default(
     tmp_path, monkeypatch: pytest.MonkeyPatch
@@ -169,8 +175,7 @@ async def test_exec_tool_runs_python_source_by_default(
 
     assert result.success is True
     assert result.metadata["language"] == "python"
-    assert captured["request"].command.startswith("python3 .deeptutor/exec_calls/python_")
-    assert captured["request"].command.endswith("/main.py")
+    _assert_python_command(captured["request"].command)
     assert captured["request"].env["PIP_TARGET"] == "/shared/python-packages"
 
 
@@ -469,7 +474,7 @@ async def test_exec_tool_runs_python_via_sandbox(tmp_path, monkeypatch: pytest.M
     class FakeSandboxService:
         async def run(self, request, *, user_id: str):
             assert user_id == "user-1"
-            assert request.command.startswith("python3 .deeptutor/exec_calls/python_")
+            _assert_python_command(request.command)
             run_dir = Path(request.workdir)
             assert run_dir == workdir
             source = next(run_dir.glob(".deeptutor/exec_calls/python_*/main.py"))
@@ -493,7 +498,7 @@ async def test_exec_tool_runs_python_via_sandbox(tmp_path, monkeypatch: pytest.M
     assert result.success is True
     assert "4" in result.content
     assert result.metadata["language"] == "python"
-    assert result.metadata["command"].startswith("python3 .deeptutor/exec_calls/python_")
+    _assert_python_command(result.metadata["command"])
     # The program-generated file surfaces; the source file we wrote is filtered.
     artifact_names = [row["filename"] for row in result.metadata["artifacts"]]
     assert "result.txt" in artifact_names
@@ -559,8 +564,13 @@ async def test_exec_tool_compiles_cpp(tmp_path, monkeypatch: pytest.MonkeyPatch)
     )
 
     assert result.success is True
-    assert captured["command"].startswith("c++ -std=c++17 .deeptutor/exec_calls/cpp_")
-    assert " -O2 -o .deeptutor/exec_calls/cpp_" in captured["command"]
+    if sys.platform == "win32":
+        assert captured["command"].startswith(r"g++ -std=c++17 -O2 .deeptutor\exec_calls\cpp_")
+        assert r" -o .deeptutor\exec_calls\cpp_" in captured["command"]
+        assert r"\prog.exe; if ($LASTEXITCODE -eq 0)" in captured["command"]
+    else:
+        assert captured["command"].startswith("c++ -std=c++17 .deeptutor/exec_calls/cpp_")
+        assert " -O2 -o .deeptutor/exec_calls/cpp_" in captured["command"]
 
 
 def test_exec_tool_uses_windows_shell_syntax(monkeypatch: pytest.MonkeyPatch) -> None:

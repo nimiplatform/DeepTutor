@@ -1,7 +1,13 @@
-"""Structured retries preserve the configured Nimi model settings.
+"""The project's one rule for a structured call a reasoning model starved.
 
-Only a successful but unusable payload can reach the bounded second call.
-Callers retain their own definition of a usable business result.
+A reasoning model pays for hidden tokens out of the same ``max_tokens`` as its
+answer, so a one-shot structured call can come back empty with no error —
+Book's spine collapsing to a single "Overview" chapter (#1316), the quiz plan
+emitting zero templates (#1318), a research topic decomposing to one
+sub-topic. The remedy is always the same: ask again with thinking turned down.
+
+These tests pin the two things that make it safe to share: the retry actually
+happens, and deciding "the model answered" stays with the caller.
 """
 
 from __future__ import annotations
@@ -17,6 +23,7 @@ from deeptutor.services.llm.config import (
     reset_scoped_llm_config,
     set_scoped_llm_config,
 )
+from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
 from deeptutor.services.llm.structured_retry import (
     json_payload_is_usable,
     json_with_reasoning_retry,
@@ -45,17 +52,17 @@ async def test_a_usable_first_answer_is_not_paid_for_twice() -> None:
 
 
 @pytest.mark.asyncio
-async def test_unusable_output_is_retried_with_unchanged_model_settings() -> None:
+async def test_a_starved_answer_is_retried_with_thinking_turned_down() -> None:
     run, efforts = _recorder("", '{"spine": [1]}')
     result = await json_with_reasoning_retry(run, expected_key="spine")
     assert result == {"spine": [1]}
-    assert efforts == [None, None]
+    assert efforts == [None, RETRY_REASONING_EFFORT]
 
 
 @contextmanager
 def configured_effort(effort: str | None) -> Iterator[None]:
     token = set_scoped_llm_config(
-        LLMConfig(model="text.generate", api_key="", binding="nimi", reasoning_effort=effort)
+        LLMConfig(model="deepseek-v4-pro", api_key="k", binding="deepseek", reasoning_effort=effort)
     )
     try:
         yield
@@ -64,13 +71,31 @@ def configured_effort(effort: str | None) -> Iterator[None]:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("configured", ["none", "NONE", "minimal", "minimum", "high", None])
-async def test_structured_retry_preserves_the_selected_reasoning_effort(configured: str | None) -> None:
+@pytest.mark.parametrize(
+    ("configured", "retry_effort"),
+    [
+        ("none", None),
+        ("NONE", None),
+        ("minimal", None),
+        ("minimum", None),
+        ("high", RETRY_REASONING_EFFORT),
+        (None, RETRY_REASONING_EFFORT),
+    ],
+)
+async def test_the_retry_does_not_turn_thinking_back_on(
+    configured: str | None, retry_effort: str | None
+) -> None:
+    """With thinking configured off, the retry keeps the configured effort (#3133).
+
+    ``low`` is not a lower setting than ``none``: it turns thinking on, e.g.
+    ``thinking: enabled`` on DeepSeek and ``enable_thinking: True`` on
+    DashScope.
+    """
     run, efforts = _recorder("", '{"spine": [1]}')
     with configured_effort(configured):
         result = await json_with_reasoning_retry(run, expected_key="spine")
     assert result == {"spine": [1]}
-    assert efforts == [None, None]
+    assert efforts == [None, retry_effort]
 
 
 @pytest.mark.asyncio
@@ -83,7 +108,7 @@ async def test_the_expected_key_is_what_counts_as_answered() -> None:
     run, efforts = _recorder('{"notes": "thinking..."}', '{"spine": [1]}')
     result = await json_with_reasoning_retry(run, expected_key="spine")
     assert result == {"spine": [1]}
-    assert efforts == [None, None]
+    assert efforts == [None, RETRY_REASONING_EFFORT]
 
 
 @pytest.mark.asyncio

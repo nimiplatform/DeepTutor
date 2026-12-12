@@ -94,7 +94,7 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
           const currentScope = shell.scope;
           const identity = shell.snapshot.identity;
 
-          if (identity.status !== 'signed-in') {
+          if (identity.status !== 'signed-in' || shell.snapshot.pendingRevocation) {
             setShellError(null);
             resetSignedOutWorkspace();
             return;
@@ -157,16 +157,6 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
 
   return (
     <div className="dt-web-shell">
-      <header className="dt-web-header">
-        <div className="dt-web-brand">
-          <img src="/brand/favicon-32x32.png" alt="" width={20} height={20} />
-          <strong>DeepTutor</strong>
-        </div>
-        <div className="dt-web-controls">
-          <nimi-model-pill slot-id="main" />
-          <nimi-status-pill variant="pill" align="end" />
-        </div>
-      </header>
       <div className="dt-web-workspace">
         {shellError && (
           <p className="dt-offline" role="alert">

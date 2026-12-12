@@ -1691,6 +1691,7 @@ def test_file_preview_text_returns_422_for_extraction_errors(monkeypatch, tmp_pa
     assert "no extractable text" in response.json()["detail"]
 
 
+@pytest.mark.usefixtures("nimi_worker")
 def test_reindex_accepts_default_alias(monkeypatch, tmp_path: Path) -> None:
     manager = _FakeKBManager(tmp_path / "knowledge_bases")
     manager.config["knowledge_bases"]["actual-kb"] = {
@@ -1726,6 +1727,7 @@ def test_reindex_accepts_default_alias(monkeypatch, tmp_path: Path) -> None:
     assert manager.config["knowledge_bases"]["actual-kb"]["status"] == "initializing"
 
 
+@pytest.mark.usefixtures("nimi_worker")
 def test_reindex_error_status_bypasses_existing_match_noop(monkeypatch, tmp_path: Path) -> None:
     manager = _FakeKBManager(tmp_path / "knowledge_bases")
     manager.config["knowledge_bases"]["failed-kb"] = {
@@ -2141,6 +2143,7 @@ def test_reindex_task_does_not_report_a_published_version_as_failed_when_bookkee
     assert entry["embedding_mismatch"] == {"reason": "test"}
 
 
+@pytest.mark.usefixtures("nimi_worker")
 def test_retry_error_status_queues_reindex(monkeypatch, tmp_path: Path) -> None:
     manager = _FakeKBManager(tmp_path / "knowledge_bases")
     manager.config["knowledge_bases"]["failed-kb"] = {
@@ -2197,6 +2200,7 @@ def test_retry_rejects_non_error_kb(monkeypatch, tmp_path: Path) -> None:
     assert "not in an error state" in response.json()["detail"]
 
 
+@pytest.mark.usefixtures("nimi_worker")
 def test_reindex_bypasses_existing_match_when_vectors_are_invalid(
     monkeypatch, tmp_path: Path
 ) -> None:

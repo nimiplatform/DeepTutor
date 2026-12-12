@@ -1,5 +1,6 @@
 "use client";
 
+import { isNimiApp } from "../../../lib/nimi/carrier";
 import {
   AudioLines,
   Bot,
@@ -90,6 +91,10 @@ export function isSettingsLeafVisible(
   leaf: SettingsLeaf,
   access: SettingsAccess,
 ): boolean {
+  if (isNimiApp && MODEL_CHILDREN.includes(leaf)) {
+    if (leaf.key === "connections" && process.env.NEXT_PUBLIC_NIMI_CARRIER === "web") return false;
+    if (leaf.key !== "voice" && leaf.key !== "search" && leaf.key !== "connections") return false;
+  }
   return !(leaf.adminOnly && access.hideAdminOnly);
 }
 
@@ -122,7 +127,7 @@ const MODEL_CHILDREN: SettingsLeaf[] = [
     key: "voice",
     href: "/settings/voice",
     label: "settings.nav.voice",
-    blurb: "Speech synthesis and transcription models with saved providers.",
+    blurb: isNimiApp ? "Read-aloud voice" : "Speech synthesis and transcription models with saved providers.",
     icon: AudioLines,
     tile: "bg-rose-500/10 text-rose-600",
   },
@@ -138,7 +143,7 @@ const MODEL_CHILDREN: SettingsLeaf[] = [
     key: "connections",
     href: "/settings#connections",
     label: "Providers",
-    blurb: "Manage provider names, addresses, credentials, and connectivity.",
+    blurb: isNimiApp ? "Web search providers." : "Manage provider names, addresses, credentials, and connectivity.",
     icon: KeyRound,
     tile: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
   },
@@ -390,8 +395,8 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
   },
   {
     key: "models",
-    label: "Models",
-    blurb: "Language, embedding, search, voice, and generation models",
+    label: isNimiApp ? "Search and voice" : "Models",
+    blurb: isNimiApp ? "Search and voice" : "Language, embedding, search, voice, and generation models",
     icon: Boxes,
     href: "/settings#models",
     children: MODEL_CHILDREN,

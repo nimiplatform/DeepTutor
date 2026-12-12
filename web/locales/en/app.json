@@ -6962,5 +6962,8 @@
   "Edit materials": "Edit materials",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Changes apply from the next turn. Modules and progress are unchanged.",
   "Some attached materials are no longer available and will be removed when you save:": "Some attached materials are no longer available and will be removed when you save:",
-  "Loading video lesson": "Loading video lesson"
+  "Loading video lesson": "Loading video lesson",
+  "Search and voice": "Search and voice",
+  "Indexing uses your current embedding model. Re-index if you change it.": "Indexing uses your current embedding model. Re-index if you change it.",
+  "Check the embedding model using the Nimi button on the side.": "Check the embedding model using the Nimi button on the side."
 }

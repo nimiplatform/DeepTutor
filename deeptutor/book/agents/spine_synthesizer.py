@@ -16,8 +16,7 @@ Pipeline (default ``max_rounds=2``):
    and returns ``{issues, verdict}``.
 3. **Revise** — third LLM call that incorporates the critique.
 
-Model failures remain failures. A placeholder chapter cannot stand in for a
-generated, reviewed spine.
+A failed request is propagated. For unusable output the standalone editor can\nstart with the proposal, while the supervised App requires a generated outline.
 
 After the LLM rounds, deterministic post-processing applies:
 
@@ -35,6 +34,7 @@ import logging
 from typing import Any
 
 from deeptutor.book.generation_context import BookAgent
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.services.llm.structured_retry import json_with_reasoning_retry
 from deeptutor.services.llm.types import StreamOutcome
 
@@ -315,9 +315,24 @@ class SpineSynthesizer(BookAgent):
         chapters = self._coerce_chapters(chapters_raw, raw_graph)
 
         if not chapters:
-            raise ValueError(
-                "The model did not produce a usable book outline. Please retry the outline generation."
-            )
+            if is_nimi_worker():
+                raise ValueError(
+                    "The model did not produce a usable book outline. Please retry the outline generation."
+                )
+
+            logger.warning("No generated outline. Using the book proposal as the overview draft.")
+            chapters = [
+                Chapter(
+                    title=f"{proposal.title} – Overview",
+                    learning_objectives=[
+                        "Understand the scope of this book",
+                        "Identify the key topics it will cover",
+                    ],
+                    content_type=ContentType.THEORY,
+                    summary=proposal.description or "Overview chapter.",
+                    order=0,
+                )
+            ]
 
         # ── Validation passes (uses the raw LLM concept graph) ────────
         raw_graph = _remove_cycles(raw_graph)

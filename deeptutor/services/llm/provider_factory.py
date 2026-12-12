@@ -13,8 +13,10 @@ import os
 import threading
 from typing import Any
 
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.services.llm.config import LLMConfig, get_llm_config
 from deeptutor.services.llm.provider_core.base import GenerationSettings, LLMProvider
+from deeptutor.services.provider_registry import effective_backend, find_by_name
 
 _PROVIDER_POOL_MAXSIZE = 2
 
@@ -40,6 +42,12 @@ def _secret_fingerprint(value: str | list[str] | None) -> str:
 
 def _provider_cache_key(config: LLMConfig, loop: asyncio.AbstractEventLoop) -> tuple[Any, ...]:
     headers = json.dumps(config.extra_headers or {}, sort_keys=True, separators=(",", ":"))
+    owner_identity = ""
+    spec = find_by_name(config.provider_name or config.binding)
+    if spec and spec.backend == "github_copilot":
+        from deeptutor.services.github_copilot_storage import get_github_copilot_storage
+
+        owner_identity = str(get_github_copilot_storage().credentials_path)
     return (
         loop,
         os.getenv("DEEPTUTOR_CHAT_ENGINE", "python"),
@@ -57,6 +65,7 @@ def _provider_cache_key(config: LLMConfig, loop: asyncio.AbstractEventLoop) -> t
         config.reasoning_effort,
         config.max_concurrency,
         config.requests_per_minute,
+        owner_identity,
     )
 
 
@@ -66,14 +75,110 @@ def _build_runtime_provider(
     configure_env: bool = True,
     native_enabled: bool = True,
 ) -> LLMProvider:
-    """Bind both service consumers and isolated steps to the supervised Host."""
-    _ = (configure_env, native_enabled)
-    from deeptutor.nimi.llm import NimiLLMProvider
-    from deeptutor.services.llm.exceptions import LLMConfigError
+    """Construct one provider, importing only the selected backend SDK."""
+    if is_nimi_worker():
+        from deeptutor.nimi.llm import NimiLLMProvider
+        from deeptutor.services.llm.exceptions import LLMConfigError
 
-    if llm_config.binding != "nimi" or llm_config.model != "text.generate":
-        raise LLMConfigError("Configure AI through Nimi App AIConfig.")
-    provider = NimiLLMProvider()
+        if llm_config.binding != "nimi" or llm_config.model != "text.generate":
+            raise LLMConfigError("Use the Nimi button on the side to choose a text model.")
+        provider = NimiLLMProvider()
+        provider.generation = GenerationSettings(
+            temperature=llm_config.temperature,
+            max_tokens=llm_config.max_tokens,
+            reasoning_effort=llm_config.reasoning_effort,
+        )
+        return provider
+
+    provider_name = llm_config.provider_name or llm_config.binding
+    api_key = llm_config.get_api_key()
+    spec = find_by_name(provider_name)
+    backend = effective_backend(spec, llm_config.api_format)
+    if backend == "openai_compat" and provider_name == "openai" and llm_config.api_version:
+        # An OpenAI profile carrying an api_version is an Azure deployment typed
+        # under the generic vendor. The agentic client has always sent those to
+        # the Azure SDK; the services path must make the same call.
+        backend = "azure_openai"
+
+    native = False
+    if native_enabled and os.getenv("DEEPTUTOR_CHAT_ENGINE") == "typescript-native":
+        from deeptutor.runtime.ts_engine.config import compatibility_reason
+
+        native = not compatibility_reason(llm_config)
+        # These profiles attach SDK-specific prompt caching or model rewrites.
+        if spec and (spec.supports_prompt_caching or spec.strip_model_prefix):
+            native = False
+    provider: LLMProvider
+    if native:
+        from deeptutor.services.llm.provider_core.typescript_provider import TypeScriptProvider
+
+        provider = TypeScriptProvider(llm_config)
+    elif backend == "openai_codex":
+        from deeptutor.services.llm.provider_core.openai_codex_provider import (
+            OpenAICodexProvider,
+        )
+
+        provider = OpenAICodexProvider(
+            default_model=llm_config.model, extra_headers=llm_config.extra_headers
+        )
+    elif backend == "github_copilot":
+        from deeptutor.services.llm.provider_core.github_copilot_provider import (
+            GitHubCopilotProvider,
+        )
+
+        provider = GitHubCopilotProvider(
+            default_model=llm_config.model,
+            configure_env=configure_env,
+        )
+    elif backend == "codebuddy":
+        from deeptutor.services.llm.provider_core.codebuddy_http_provider import (
+            build_codebuddy_provider,
+        )
+
+        provider = build_codebuddy_provider(
+            api_key=api_key or None,
+            default_model=llm_config.model,
+            configure_env=configure_env,
+        )
+    elif backend == "claude_code":
+        from deeptutor.services.llm.provider_core.claude_code_provider import ClaudeCodeProvider
+
+        provider = ClaudeCodeProvider(default_model=llm_config.model)
+    elif backend == "azure_openai":
+        from deeptutor.services.llm.provider_core.azure_openai_provider import AzureOpenAIProvider
+
+        provider = AzureOpenAIProvider(
+            api_key=api_key,
+            api_base=llm_config.effective_url or llm_config.base_url or "",
+            default_model=llm_config.model,
+            extra_headers=llm_config.extra_headers or None,
+            api_version=llm_config.api_version,
+        )
+    elif backend == "anthropic":
+        from deeptutor.services.llm.provider_core.anthropic_provider import AnthropicProvider
+
+        provider = AnthropicProvider(
+            api_key=api_key or None,
+            api_base=llm_config.effective_url or llm_config.base_url or None,
+            default_model=llm_config.model,
+            extra_headers=llm_config.extra_headers or None,
+            supports_prompt_caching=bool(spec and spec.supports_prompt_caching),
+            binding=spec.name if spec else llm_config.binding,
+        )
+    else:
+        from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+
+        provider = OpenAICompatProvider(
+            api_key=llm_config.api_key or None,
+            api_base=llm_config.effective_url or llm_config.base_url or None,
+            default_model=llm_config.model,
+            extra_headers=llm_config.extra_headers or None,
+            spec=spec,
+            provider_name=provider_name,
+            wire_api=llm_config.wire_api,
+            configure_env=configure_env,
+        )
+
     provider.generation = GenerationSettings(
         temperature=llm_config.temperature,
         max_tokens=llm_config.max_tokens,

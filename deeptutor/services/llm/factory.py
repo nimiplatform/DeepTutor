@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any, TypedDict
 
 from deeptutor.config.settings import settings
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.services.keypool import primary_api_key
 from deeptutor.services.provider_registry import (
     PROVIDERS,
@@ -22,7 +23,14 @@ from deeptutor.services.provider_registry import (
 from .capabilities import supports_response_format, supports_vision
 from .config import LLMConfig, get_llm_config
 from .error_mapping import map_error
-from .exceptions import LLMProviderError
+from .exceptions import LLMProviderError, LLMProviderTransportError
+from .failover import (
+    call_with_failover,
+    chain_configured,
+    chain_from_config,
+    current_owner,
+    is_switchable,
+)
 from .multimodal import prepare_multimodal_messages
 from .provider_core.base import LLMProvider
 from .provider_factory import (
@@ -66,6 +74,35 @@ class LocalProviderPreset(TypedDict, total=False):
 ProviderPreset = ApiProviderPreset | LocalProviderPreset
 ProviderPresetMap = Mapping[str, ProviderPreset]
 ProviderPresetBundle = Mapping[str, ProviderPresetMap]
+
+
+def _raise_for_error_response(
+    response: Any, provider: Any, provider_name: str | None, *, partial: bool = False
+) -> None:
+    """Raise the failure an error-shaped provider response describes.
+
+    Providers do not raise once their own retries are spent: they return
+    ``finish_reason == "error"`` with the failure text in ``content``.
+    ``call_with_failover`` only moves to the next candidate when the attempt
+    raises, so a returned error counted as a success and the declared fallback
+    never ran. The error text rarely keeps the HTTP status, so a failure the
+    provider's retry policy treats as transient is raised as a transport error,
+    which the failover classifier switches on (the agent loop's
+    ``_raise_for_error_response`` applies the same rule).
+    """
+    if str(getattr(response, "finish_reason", "") or "") != "error":
+        return
+    message = str(getattr(response, "content", "") or "").strip() or "LLM request failed"
+    error = map_error(RuntimeError(message), provider=provider_name)
+    if not is_switchable(error):
+        is_transient = getattr(provider, "_is_transient_error", None)
+        if not callable(is_transient):
+            is_transient = LLMProvider._is_transient_error
+        if is_transient(message):
+            error = map_error(LLMProviderTransportError(message), provider=provider_name)
+    if partial:
+        error.partial_response = True
+    raise error
 
 
 def _build_retry_delays(
@@ -160,25 +197,122 @@ def _matching_current_config(
 
 
 def _resolve_call_config(
-    *, model, api_key, base_url, api_version, binding, extra_headers, reasoning_effort
+    *,
+    model: str | None,
+    api_key: str | list[str] | None,
+    base_url: str | None,
+    api_version: str | None,
+    binding: str | None,
+    extra_headers: dict[str, str] | None,
+    reasoning_effort: str | None,
 ) -> tuple[LLMConfig, Any]:
-    from .exceptions import LLMConfigError
+    if is_nimi_worker():
+        from .exceptions import LLMConfigError
 
-    if (
-        model not in {None, "text.generate"}
-        or binding not in {None, "nimi"}
-        or api_key
-        or base_url
-        or api_version
-        or extra_headers
-    ):
-        raise LLMConfigError(
-            "Provider credentials and model overrides are configured in Nimi App AIConfig."
+        if (
+            model not in {None, "text.generate"}
+            or binding not in {None, "nimi"}
+            or api_key
+            or base_url
+            or api_version
+            or extra_headers
+        ):
+            raise LLMConfigError(
+                "Use the Nimi button on the side to choose a text model for this workspace."
+            )
+        current = get_llm_config()
+        return current.model_copy(
+            update={"reasoning_effort": reasoning_effort or current.reasoning_effort}
+        ), None
+
+    if model and api_key is not None and (base_url is not None or binding is not None):
+        current = _matching_current_config(
+            model=model,
+            api_key=api_key,
+            base_url=base_url,
+            api_version=api_version,
+            binding=binding,
         )
+        merged_headers = dict(current.extra_headers or {}) if current is not None else {}
+        if extra_headers:
+            merged_headers.update(extra_headers)
+        resolved_reasoning_effort = (
+            reasoning_effort
+            if reasoning_effort is not None
+            else current.reasoning_effort
+            if current is not None
+            else None
+        )
+        provider_spec = _resolve_provider_spec(
+            binding=binding,
+            model=model,
+            api_key=api_key,
+            base_url=base_url,
+            fallback=binding or "openai",
+        )
+        provider_name = (
+            provider_spec.name
+            if provider_spec is not None
+            else canonical_provider_name(binding) or binding or "openai"
+        )
+        provider_mode = provider_spec.mode if provider_spec is not None else "standard"
+        config = LLMConfig(
+            model=model,
+            api_key=api_key,
+            base_url=base_url,
+            effective_url=base_url,
+            binding=provider_name,
+            provider_name=provider_name,
+            provider_mode=provider_mode,
+            api_version=api_version,
+            extra_headers=merged_headers,
+            wire_api=current.wire_api if current is not None else "auto",
+            api_format=current.api_format if current is not None else "auto",
+            reasoning_effort=resolved_reasoning_effort,
+        )
+        return config, provider_spec
+
     current = get_llm_config()
-    return current.model_copy(
-        update={"reasoning_effort": reasoning_effort or current.reasoning_effort}
-    ), None
+    merged_headers = dict(getattr(current, "extra_headers", None) or {})
+    if extra_headers:
+        merged_headers.update(extra_headers)
+
+    resolved_model = model or current.model
+    resolved_api_key = current.api_key if api_key is None else api_key
+    resolved_base_url = base_url if base_url is not None else current.base_url
+    resolved_effective_url = base_url if base_url is not None else current.effective_url
+    resolved_api_version = api_version if api_version is not None else current.api_version
+    binding_hint = binding or current.provider_name or current.binding
+    provider_spec = _resolve_provider_spec(
+        binding=binding_hint,
+        model=resolved_model,
+        api_key=resolved_api_key,
+        base_url=resolved_effective_url,
+        fallback=current.provider_name or current.binding,
+    )
+    provider_name = provider_spec.name if provider_spec is not None else current.provider_name
+    provider_mode = provider_spec.mode if provider_spec is not None else current.provider_mode
+    resolved_binding = provider_name or binding_hint or current.binding or "openai"
+
+    config = current.model_copy(
+        update={
+            "model": resolved_model,
+            "api_key": resolved_api_key,
+            "base_url": resolved_base_url,
+            "effective_url": resolved_effective_url,
+            "binding": resolved_binding,
+            "provider_name": provider_name or resolved_binding,
+            "provider_mode": provider_mode,
+            "api_version": resolved_api_version,
+            "extra_headers": merged_headers,
+            "wire_api": current.wire_api,
+            "api_format": current.api_format,
+            "reasoning_effort": (
+                reasoning_effort if reasoning_effort is not None else current.reasoning_effort
+            ),
+        }
+    )
+    return config, provider_spec
 
 
 def _capability_binding(config: LLMConfig, provider_spec: Any) -> str:
@@ -302,6 +436,11 @@ async def _complete_with_resolved_config(
         image_filename=str(image_filename or "image.png"),
     )
     retry_delays = _build_retry_delays(max_retries, retry_delay, exponential_backoff)
+    if not is_nimi_worker() and chain_configured():
+        # Waiting out the full 8x5s->120s schedule on a dead primary is exactly
+        # the ten-minute silence in #2693: with a fallback available, one
+        # attempt per candidate and then move on.
+        retry_delays = retry_delays[:1]
     extra_kwargs = _sanitize_call_kwargs(
         binding=capability_binding, model=config.model, kwargs=kwargs
     )
@@ -311,22 +450,38 @@ async def _complete_with_resolved_config(
         else allow_image_fallback
     )
 
-    try:
+    async def _attempt(active_config: LLMConfig, *, raise_errors: bool = False) -> Any:
         # Explicit-config callers own their isolated provider's lifecycle.
         lease = (
             contextlib.nullcontext(provider)
             if provider is not None
-            else acquire_runtime_provider(config)
+            else acquire_runtime_provider(active_config)
         )
         with lease as active_provider:
             response = await active_provider.chat_with_retry(
                 messages=request_messages,
-                model=config.model,
-                reasoning_effort=config.reasoning_effort,
+                model=active_config.model,
+                reasoning_effort=active_config.reasoning_effort,
                 retry_delays=retry_delays,
                 allow_image_fallback=image_fallback_enabled,
                 **extra_kwargs,
             )
+            if raise_errors:
+                _raise_for_error_response(response, active_provider, active_config.provider_name)
+            return response
+
+    try:
+        if provider is None and not is_nimi_worker() and chain_configured():
+            # A declared chain turns this one-shot call into an ordered attempt
+            # list starting from the config the caller resolved (which may be a
+            # task model, not the catalog's active LLM) (#2693 P2).
+            response = await call_with_failover(
+                lambda candidate: _attempt(candidate.config, raise_errors=True),
+                owner_id=current_owner(),
+                candidates=chain_from_config(config),
+            )
+        else:
+            response = await _attempt(config)
     except Exception as exc:
         raise map_error(exc, provider=config.provider_name) from exc
 
@@ -510,6 +665,11 @@ async def stream(
         image_filename=str(image_filename or "image.png"),
     )
     retry_delays = _build_retry_delays(max_retries, retry_delay, exponential_backoff)
+    if not is_nimi_worker() and chain_configured():
+        # Waiting out the full 8x5s->120s schedule on a dead primary is exactly
+        # the ten-minute silence in #2693: with a fallback available, one
+        # attempt per candidate and then move on.
+        retry_delays = retry_delays[:1]
     extra_kwargs = _sanitize_call_kwargs(
         binding=capability_binding, model=config.model, kwargs=kwargs
     )
@@ -547,19 +707,40 @@ async def stream(
 
     async def _runner() -> None:
         nonlocal saw_output, in_think_block
-        try:
+
+        async def _attempt(active_config: LLMConfig, *, raise_errors: bool = False) -> Any:
             # The worker owns the lease, including cancellation by the reader.
-            with acquire_runtime_provider(config) as provider:
+            with acquire_runtime_provider(active_config) as provider:
                 response = await provider.chat_stream_with_retry(
                     messages=request_messages,
-                    model=config.model,
-                    reasoning_effort=config.reasoning_effort,
+                    model=active_config.model,
+                    reasoning_effort=active_config.reasoning_effort,
                     on_content_delta=_on_content_delta,
                     on_reasoning_delta=_on_reasoning_delta,
                     retry_delays=retry_delays,
                     allow_image_fallback=image_fallback_enabled,
                     **extra_kwargs,
                 )
+                # Once output reached the reader, the failure is reported below
+                # and never switched: another candidate would splice two answers.
+                if raise_errors:
+                    _raise_for_error_response(
+                        response, provider, active_config.provider_name, partial=saw_output
+                    )
+                return response
+
+        try:
+            if not is_nimi_worker() and chain_configured():
+                # Switching is only safe before any delta escaped; the attempt
+                # raises `partial_response=True` after output, which is not
+                # switchable, so this cannot splice two answers (#2693 P2).
+                response = await call_with_failover(
+                    lambda candidate: _attempt(candidate.config, raise_errors=True),
+                    owner_id=current_owner(),
+                    candidates=chain_from_config(config),
+                )
+            else:
+                response = await _attempt(config)
             if outcome is not None:
                 outcome.finish_reason = str(response.finish_reason or "")
                 outcome.usage = dict(response.usage or {})

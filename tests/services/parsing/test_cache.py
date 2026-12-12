@@ -71,7 +71,7 @@ def test_load_ir_absolutizes_relative_img_paths(tmp_path: Path) -> None:
             [
                 {"type": "image", "img_path": "images/fig1.png"},
                 {"type": "table", "img_path": "images/tbl1.png"},
-                {"type": "image", "img_path": "/abs/already.png"},
+                {"type": "image", "img_path": str(tmp_path / "already.png")},
                 {"type": "image", "img_path": ""},
                 {"type": "image", "img_path": "../../etc/x.png"},
                 {"type": "image", "img_path": 42},
@@ -86,7 +86,7 @@ def test_load_ir_absolutizes_relative_img_paths(tmp_path: Path) -> None:
     assert blocks is not None
     assert blocks[0]["img_path"] == str(workdir / "images" / "fig1.png")
     assert blocks[1]["img_path"] == str(workdir / "images" / "tbl1.png")
-    assert blocks[2]["img_path"] == "/abs/already.png"
+    assert blocks[2]["img_path"] == str(tmp_path / "already.png")
     assert blocks[3]["img_path"] == ""
     # Traversal paths are never anchored into the cache dir.
     assert blocks[4]["img_path"] == "../../etc/x.png"

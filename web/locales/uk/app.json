@@ -6998,5 +6998,8 @@
   "mediaTask.status.canceled": "Скасовано",
   "mediaTask.status.timeout": "Час вичерпано",
   "mediaTask.status.failed": "Помилка",
-  "Loading video lesson": "Завантаження відеоуроку"
+  "Loading video lesson": "Завантаження відеоуроку",
+  "Search and voice": "Пошук і озвучення",
+  "Indexing uses your current embedding model. Re-index if you change it.": "Індекс використовує поточну модель векторних подань. Після зміни моделі створіть індекс знову.",
+  "Check the embedding model using the Nimi button on the side.": "Перевірте модель векторних подань за допомогою кнопки Nimi збоку."
 }

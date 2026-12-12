@@ -25,6 +25,9 @@ class StdioChannel:
 
 
 def main() -> None:
+    from deeptutor.nimi import enable_worker_mode
+
+    enable_worker_mode()
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", required=True, type=int)
     arguments = parser.parse_args()

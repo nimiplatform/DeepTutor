@@ -8,17 +8,27 @@ import json
 from typing import Any
 from urllib.parse import urlparse
 
+from deeptutor.nimi import is_nimi_worker
+from deeptutor.services.generation_http import (
+    DEFAULT_IMAGEGEN_REQUEST_TIMEOUT,
+    DEFAULT_VIDEOGEN_REQUEST_TIMEOUT,
+    resolve_generation_request_timeout,
+)
 from deeptutor.services.imagegen.config import ImagegenConfig
 from deeptutor.services.keypool import primary_api_key
-from deeptutor.services.model_selection import LLMSelection
+from deeptutor.services.model_selection import LLMSelection, apply_llm_selection_to_catalog
 from deeptutor.services.provider_registry import (
     NANOBOT_LLM_PROVIDERS,
     PROVIDERS,
     ProviderSpec,
+    api_format_for_provider,
+    api_format_from_legacy,
     canonical_provider_name,
     find_by_model,
     find_by_name,
     find_gateway,
+    wire_api_for_provider,
+    wire_api_from_api_format,
 )
 from deeptutor.services.videogen.config import VideogenConfig
 from deeptutor.services.voice.config import (
@@ -1005,17 +1015,125 @@ def _choose_resolved_provider(
 
 
 def resolve_llm_runtime_config(
-    catalog=None, *, service=None, llm_selection=None, service_name="llm"
+    catalog: dict[str, Any] | None = None,
+    *,
+    service: ModelCatalogService | None = None,
+    llm_selection: dict[str, Any] | LLMSelection | None = None,
+    service_name: str = "llm",
 ) -> ResolvedLLMConfig:
-    """App AIConfig owns text selection; Python receives a capability reference."""
-    if llm_selection is not None:
-        selection = LLMSelection.from_payload(llm_selection)
-        if selection is not None and getattr(selection, "profile_id", None):
-            raise ValueError(
-                "Independent session model selection needs a Nimi configuration contract. Use App AIConfig for this stage."
-            )
+    """Resolve active LLM config with TutorBot-style provider matching.
+
+    ``service_name`` selects which catalog service supplies the profile and
+    model. It is ``llm`` for everything the user drives; the ``task`` service
+    is the same shape and stands in for it on the calls DeepTutor makes on its
+    own. The provider pool it falls back to stays the LLM one either way —
+    a task profile that names a bare model still resolves against the
+    credentials configured for chat.
+    """
+    if is_nimi_worker():
+        if llm_selection is not None:
+            selection = LLMSelection.from_payload(llm_selection)
+            if selection is not None and getattr(selection, "profile_id", None):
+                raise ValueError(
+                    "The tutor uses the workspace model. Choose it with the Nimi button on the side."
+                )
+        return ResolvedLLMConfig(
+            model="text.generate", provider_name="nimi", provider_mode="nimi", binding="nimi"
+        )
+
+    catalog_service = service or get_model_catalog_service()
+    loaded = _with_personal_llm_profiles(_load_catalog(catalog))
+    # Parse the payload once: ``apply_llm_selection_to_catalog`` would otherwise
+    # re-parse it, so a malformed selection would be validated (and rejected)
+    # from two places. ``from_payload`` is idempotent on an already-parsed value.
+    if service_name == "task" and llm_selection is None:
+        task = loaded.get("services", {}).get("task", {})
+        if task.get("mode") == "reference":
+            llm_selection = task.get("selection")
+            if not llm_selection:
+                raise ValueError("Choose a task model from a configured provider.")
+            service_name = "llm"
+        elif task.get("mode") == "inherit":
+            service_name = "llm"
+    selection = LLMSelection.from_payload(llm_selection)
+    loaded = apply_llm_selection_to_catalog(loaded, selection)
+
+    profile, model = _active_profile_and_model(loaded, catalog_service, service_name)
+    resolved_model = _as_str((model or {}).get("model"))
+
+    binding_hint_raw = _as_str((profile or {}).get("binding"))
+    binding_hint = canonical_provider_name(binding_hint_raw)
+
+    active_api_key = _as_api_key((profile or {}).get("api_key"))
+    active_api_base = _as_str((profile or {}).get("base_url"))
+    active_api_version = _as_str((profile or {}).get("api_version"))
+    configured_wire_api = _as_str((profile or {}).get("wire_api")) or "auto"
+    configured_api_format = (profile or {}).get("api_format")
+    reasoning_effort = _as_str((model or {}).get("reasoning_effort")) or None
+    # Per-conversation override (#641): an explicit reasoning_effort on the
+    # caller's LLMSelection takes precedence over the profile/model default
+    # resolved above. The model/global config value stays the fallback when
+    # no override is present, preserving today's behavior.
+    if selection is not None and selection.reasoning_effort:
+        reasoning_effort = selection.reasoning_effort
+    active_extra_headers = _to_headers((profile or {}).get("extra_headers"))
+    context_window = _coerce_optional_int((model or {}).get("context_window"))
+    if context_window is None:
+        context_window = _coerce_optional_int((model or {}).get("context_window_tokens"))
+
+    # Old diagnostics allowed users to adopt a guessed budget as model capacity.
+    # Preserve manual/provider values, but retire those explicitly marked fallback.
+    if (model or {}).get("context_window_source") == "default":
+        context_window = None
+
+    provider_pool = _collect_provider_pool(loaded)
+    spec = _choose_resolved_provider(
+        hint=binding_hint,
+        model=resolved_model,
+        api_key=active_api_key,
+        api_base=active_api_base or None,
+        provider_pool=provider_pool,
+    )
+
+    # Profiles written before ``api_format`` existed carry only ``wire_api``.
+    # Settle the protocol before choosing its vendor-specific default address.
+    if configured_api_format is None:
+        api_format = api_format_from_legacy(spec, configured_wire_api)
+    else:
+        api_format = api_format_for_provider(configured_api_format, spec)
+    wire_api = wire_api_for_provider(wire_api_from_api_format(api_format), spec)
+
+    mapped = (
+        None
+        if (profile or {}).get("provider_ref") or (model or {}).get("provider_ref")
+        else provider_pool.get(spec.name)
+    )
+    api_key = active_api_key or (mapped.api_key if mapped else "")
+    api_base = active_api_base or ((mapped.api_base or "") if mapped else "")
+    api_version = active_api_version or ((mapped.api_version or "") if mapped else "")
+    if not api_base:
+        api_base = spec.default_api_base_for(api_format)
+    if not api_key and spec.is_local:
+        api_key = "sk-no-key-required"
+    extra_headers = active_extra_headers or ((mapped.extra_headers or {}) if mapped else {})
+    _register_catalog_capabilities(loaded)
+
     return ResolvedLLMConfig(
-        model="text.generate", provider_name="nimi", provider_mode="nimi", binding="nimi"
+        model=resolved_model,
+        provider_name=spec.name,
+        provider_mode=spec.mode,
+        binding_hint=binding_hint,
+        binding=spec.name,
+        api_key=api_key,
+        base_url=api_base or None,
+        effective_url=api_base or None,
+        api_version=api_version or None,
+        extra_headers=extra_headers,
+        wire_api=wire_api,
+        api_format=api_format,
+        reasoning_effort=reasoning_effort,
+        context_window=context_window,
+        capabilities=_model_capabilities(model),
     )
 
 
@@ -1306,7 +1424,58 @@ def resolve_tts_runtime_config(
     *,
     service: ModelCatalogService | None = None,
 ) -> TTSConfig:
-    raise ValueError("Media model configuration belongs to Nimi App AIConfig.")
+    """Resolve the active text-to-speech config from the model catalog."""
+    if is_nimi_worker():
+        raise ValueError("Choose a model for this task using the Nimi button on the side.")
+
+    catalog_service = service or get_model_catalog_service()
+    loaded = _load_catalog(catalog)
+    profile, model = _active_profile_and_model(loaded, catalog_service, "tts")
+    resolved_model = _as_str((model or {}).get("model"))
+    if not resolved_model:
+        raise ValueError("No active TTS model is configured. Set it in Settings > Voice.")
+
+    provider = _canonical_voice_provider(_as_str((profile or {}).get("binding")), TTS_PROVIDERS)
+    spec = TTS_PROVIDERS[provider]
+    api_base = _as_str((profile or {}).get("base_url")) or spec.default_api_base
+    api_key = _as_str((profile or {}).get("api_key"))
+    if not api_key and spec.is_local:
+        api_key = "sk-no-key-required"
+    from deeptutor.services.voice.options import voice_model_options
+
+    options = voice_model_options(provider, "tts", resolved_model)
+    voice = _as_str((model or {}).get("voice"))
+    expert_voice = _as_str((model or {}).get("expert_voice"))
+    response_format = _as_str((model or {}).get("response_format")) or options["formats"][0]
+    raw_speed = (model or {}).get("speed")
+    speed = _coerce_optional_float(raw_speed)
+    if raw_speed not in (None, "") and speed is None:
+        raise ValueError("Speech speed must be a positive number.")
+    limits = options.get("speed")
+    if speed is not None and limits and not limits["min"] <= speed <= limits["max"]:
+        raise ValueError(f"Speech speed must be between {limits['min']} and {limits['max']}.")
+
+    return TTSConfig(
+        model=resolved_model,
+        provider_name=provider,
+        adapter=spec.adapter,
+        auth_style=spec.auth_style,
+        api_key=api_key,
+        app_id=_as_str((profile or {}).get("app_id")),
+        resource_id=_as_str((model or {}).get("resource_id")),
+        base_url=api_base,
+        api_version=_as_str((profile or {}).get("api_version")) or None,
+        extra_headers=_to_headers((profile or {}).get("extra_headers")),
+        voice=voice,
+        expert_voice=expert_voice,
+        response_format=response_format,
+        speed=speed,
+        language=_as_str((model or {}).get("language")) or None,
+        sample_rate=int((model or {}).get("sample_rate") or 24000),
+        instructions=_as_str((model or {}).get("instructions")),
+        max_input_chars=options.get("max_input_chars", 4096),
+        request_timeout=resolve_tts_request_timeout((model or {}).get("request_timeout")),
+    )
 
 
 def resolve_stt_runtime_config(
@@ -1314,7 +1483,38 @@ def resolve_stt_runtime_config(
     *,
     service: ModelCatalogService | None = None,
 ) -> STTConfig:
-    raise ValueError("Media model configuration belongs to Nimi App AIConfig.")
+    """Resolve the active speech-to-text config from the model catalog."""
+    if is_nimi_worker():
+        raise ValueError("Choose a model for this task using the Nimi button on the side.")
+
+    catalog_service = service or get_model_catalog_service()
+    loaded = _load_catalog(catalog)
+    profile, model = _active_profile_and_model(loaded, catalog_service, "stt")
+    resolved_model = _as_str((model or {}).get("model"))
+    if not resolved_model:
+        raise ValueError("No active STT model is configured. Set it in Settings > Voice.")
+
+    provider = _canonical_voice_provider(_as_str((profile or {}).get("binding")), STT_PROVIDERS)
+    spec = STT_PROVIDERS[provider]
+    api_base = _as_str((profile or {}).get("base_url")) or spec.default_api_base
+    api_key = _as_str((profile or {}).get("api_key"))
+    if not api_key and spec.is_local:
+        api_key = "sk-no-key-required"
+
+    return STTConfig(
+        model=resolved_model,
+        provider_name=provider,
+        adapter=spec.adapter,
+        request_style=spec.request_style,
+        auth_style=spec.auth_style,
+        api_key=api_key,
+        app_id=_as_str((profile or {}).get("app_id")),
+        resource_id=_as_str((model or {}).get("resource_id")),
+        base_url=api_base,
+        api_version=_as_str((profile or {}).get("api_version")) or None,
+        extra_headers=_to_headers((profile or {}).get("extra_headers")),
+        language=_as_str((model or {}).get("language")) or None,
+    )
 
 
 def resolve_imagegen_runtime_config(
@@ -1322,7 +1522,48 @@ def resolve_imagegen_runtime_config(
     *,
     service: ModelCatalogService | None = None,
 ) -> ImagegenConfig:
-    raise ValueError("Media model configuration belongs to Nimi App AIConfig.")
+    """Resolve the active text-to-image config from the model catalog."""
+    if is_nimi_worker():
+        raise ValueError("Choose a model for this task using the Nimi button on the side.")
+
+    catalog_service = service or get_model_catalog_service()
+    loaded = _load_catalog(catalog)
+    profile, model = _active_profile_and_model(loaded, catalog_service, "imagegen")
+    resolved_model = _as_str((model or {}).get("model"))
+    if not resolved_model:
+        raise ValueError(
+            "No active image-generation model is configured. "
+            "Set it in Settings > Media Generation > Image Generation."
+        )
+
+    provider = _canonical_generation_provider(
+        _as_str((profile or {}).get("binding")), IMAGEGEN_PROVIDERS
+    )
+    spec = IMAGEGEN_PROVIDERS[provider]
+    api_base = _as_str((profile or {}).get("base_url")) or spec.default_api_base
+    api_key = _as_str((profile or {}).get("api_key"))
+    if not api_key and spec.is_local:
+        api_key = "sk-no-key-required"
+
+    return ImagegenConfig(
+        model=resolved_model,
+        provider_name=provider,
+        adapter=spec.adapter,
+        auth_style=spec.auth_style,
+        api_key=api_key,
+        base_url=api_base,
+        api_version=_as_str((profile or {}).get("api_version")) or None,
+        extra_headers=_to_headers((profile or {}).get("extra_headers")),
+        size=_as_str((model or {}).get("size")),
+        quality=_as_str((model or {}).get("quality")),
+        style=_as_str((model or {}).get("style")),
+        response_format=_as_str((model or {}).get("response_format")),
+        request_timeout=resolve_generation_request_timeout(
+            (model or {}).get("request_timeout"),
+            default=DEFAULT_IMAGEGEN_REQUEST_TIMEOUT,
+            label="Image generation",
+        ),
+    )
 
 
 def resolve_videogen_runtime_config(
@@ -1330,7 +1571,47 @@ def resolve_videogen_runtime_config(
     *,
     service: ModelCatalogService | None = None,
 ) -> VideogenConfig:
-    raise ValueError("Media model configuration belongs to Nimi App AIConfig.")
+    """Resolve the active text-to-video config from the model catalog."""
+    if is_nimi_worker():
+        raise ValueError("Choose a model for this task using the Nimi button on the side.")
+
+    catalog_service = service or get_model_catalog_service()
+    loaded = _load_catalog(catalog)
+    profile, model = _active_profile_and_model(loaded, catalog_service, "videogen")
+    resolved_model = _as_str((model or {}).get("model"))
+    if not resolved_model:
+        raise ValueError(
+            "No active video-generation model is configured. "
+            "Set it in Settings > Media Generation > Video Generation."
+        )
+
+    provider = _canonical_generation_provider(
+        _as_str((profile or {}).get("binding")), VIDEOGEN_PROVIDERS
+    )
+    spec = VIDEOGEN_PROVIDERS[provider]
+    api_base = _as_str((profile or {}).get("base_url")) or spec.default_api_base
+    api_key = _as_str((profile or {}).get("api_key"))
+    if not api_key and spec.is_local:
+        api_key = "sk-no-key-required"
+
+    return VideogenConfig(
+        model=resolved_model,
+        provider_name=provider,
+        adapter=spec.adapter,
+        auth_style=spec.auth_style,
+        api_key=api_key,
+        base_url=api_base,
+        api_version=_as_str((profile or {}).get("api_version")) or None,
+        extra_headers=_to_headers((profile or {}).get("extra_headers")),
+        aspect_ratio=_as_str((model or {}).get("aspect_ratio")),
+        duration=_as_str((model or {}).get("duration")),
+        resolution=_as_str((model or {}).get("resolution")),
+        request_timeout=resolve_generation_request_timeout(
+            (model or {}).get("request_timeout"),
+            default=DEFAULT_VIDEOGEN_REQUEST_TIMEOUT,
+            label="Video generation",
+        ),
+    )
 
 
 def _resolve_search_max_results(catalog: dict[str, Any], default: int = 5) -> int:

@@ -73,7 +73,7 @@ async def test_knowledge_task_stream_emits_process_log_sse_event():
 @pytest.mark.asyncio
 async def test_knowledge_task_stream_keeps_idle_sse_connection_alive():
     manager = KnowledgeTaskStreamManager()
-    manager._HEARTBEAT_SECONDS = 0.01
+    manager._HEARTBEAT_SECONDS = 0.05
     manager.ensure_task("task-idle")
 
     stream = manager.stream("task-idle")
@@ -235,6 +235,20 @@ def test_capture_task_logs_keeps_user_stages_and_drops_runtime_noise():
 
     messages = [event["payload"]["message"] for event in events]
     assert messages == ["PageIndex: submitting manual.pdf"]
+
+
+def test_equal_completion_ticks_evict_the_first_completed_task(monkeypatch):
+    from types import SimpleNamespace
+
+    from deeptutor.api.utils import task_log_stream
+
+    monkeypatch.setattr(task_log_stream, "time", SimpleNamespace(monotonic=lambda: 100.0))
+    manager = KnowledgeTaskStreamManager()
+    manager._MAX_RETAINED_TASKS = 1
+    manager.emit_complete("z-first")
+    manager.emit_complete("a-second")
+    assert "z-first" in manager._terminal_tombstones
+    assert "a-second" in manager._buffers
 
 
 def test_completed_task_buffers_are_bounded_and_restore_terminal_event():

@@ -29,10 +29,8 @@ export default function NimiSpeechVoice() {
     const changed = () => { void refresh(); };
     const shell = getNimiShell();
     shell?.addEventListener("nimi:slot-change", changed);
-    window.addEventListener("deeptutor:nimi-models-changed", changed);
     return () => {
       shell?.removeEventListener("nimi:slot-change", changed);
-      window.removeEventListener("deeptutor:nimi-models-changed", changed);
     };
   }, [refresh]);
   const save = async (voice_id: string) => {

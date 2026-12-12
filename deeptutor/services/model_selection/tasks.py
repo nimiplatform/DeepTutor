@@ -35,6 +35,7 @@ from enum import StrEnum
 import logging
 from typing import Any
 
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.services.config.model_catalog import get_model_catalog_service
 from deeptutor.services.llm.config import LLMConfig
 
@@ -211,16 +212,55 @@ def task_service_configured(
 
 
 @contextmanager
-def task_llm_scope(kind: TaskKind | None = None) -> Iterator[LLMConfig | None]:
-    """Auxiliary work inherits the current Nimi App text configuration."""
-    _ = kind
-    if task_service_configured():
-        from deeptutor.services.llm.exceptions import LLMConfigError
+def task_llm_scope(kind: TaskKind) -> Iterator[LLMConfig | None]:
+    """Install the task model for *kind* for the duration of the block.
 
-        raise LLMConfigError(
-            "Independent task model profiles are not mapped to Nimi. Clear the legacy task selection and configure the App model in Nimi."
+    Yields the config that was installed, or ``None`` when this kind inherits —
+    which callers can log but never have to branch on. *kind* is required so
+    that the settings page can list every call that runs on a task model; a new
+    call site with no kind to name is a new :class:`TaskKind` member.
+    """
+    if is_nimi_worker():
+        if task_service_configured():
+            from deeptutor.services.llm.exceptions import LLMConfigError
+
+            raise LLMConfigError(
+                "Background tasks use the text model selected with the Nimi button on the side."
+            )
+        yield None
+        return
+
+    try:
+        catalog = catalog_for_task(get_model_catalog_service().load(), kind)
+    except Exception:
+        logger.debug("Task catalog unreadable — inheriting", exc_info=True)
+        yield None
+        return
+
+    if not task_service_configured(catalog):
+        yield None
+        return
+
+    from deeptutor.services.config.provider_runtime import resolve_llm_runtime_config
+    from deeptutor.services.llm import config as llm_config_module
+
+    from .runtime import llm_config_from_resolved
+
+    try:
+        config = llm_config_from_resolved(
+            resolve_llm_runtime_config(catalog, service_name=TASK_SERVICE)
         )
-    yield None
+        token = llm_config_module.set_scoped_llm_config(config)
+    except Exception:
+        # Configured but unusable. Inheriting is strictly better than not
+        # writing a title at all.
+        logger.debug("Task model activation failed — inheriting", exc_info=True)
+        yield None
+        return
+    try:
+        yield config
+    finally:
+        llm_config_module.reset_scoped_llm_config(token)
 
 
 __all__ = [

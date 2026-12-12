@@ -71,8 +71,9 @@ async def test_call_json_preserves_failure_instead_of_creating_a_placeholder(
         )
 
 
+@pytest.mark.usefixtures("nimi_worker")
 @pytest.mark.asyncio
-async def test_call_json_retries_at_low_effort_when_reasoning_ate_the_budget(
+async def test_call_json_retries_without_changing_nimi_reasoning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A thinking-only first response must not settle the spine.
@@ -105,6 +106,7 @@ async def test_call_json_retries_at_low_effort_when_reasoning_ate_the_budget(
     assert len(payload["chapters"]) == 2
 
 
+@pytest.mark.usefixtures("nimi_worker")
 @pytest.mark.asyncio
 async def test_call_json_retries_when_the_payload_lost_its_chapters(
     monkeypatch: pytest.MonkeyPatch,

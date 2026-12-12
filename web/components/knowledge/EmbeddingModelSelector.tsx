@@ -1,5 +1,6 @@
 "use client";
 
+import { isNimiApp } from "@/lib/nimi/carrier";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import Link from "next/link";
@@ -14,6 +15,17 @@ export default function EmbeddingModelSelector({
 }) {
   const { t } = useTranslation();
   const id = useId();
+  if (isNimiApp) {
+    return (
+      <p role="status" className="text-xs text-[var(--muted-foreground)]">
+        {catalog.loading
+          ? t("Loading...")
+          : catalog.ready
+            ? t("Indexing uses your current embedding model. Re-index if you change it.")
+            : t("Check the embedding model using the Nimi button on the side.")}
+      </p>
+    );
+  }
   const key = (selection: { profile_id: string; model_id: string }) =>
     JSON.stringify([selection.profile_id, selection.model_id]);
   return (

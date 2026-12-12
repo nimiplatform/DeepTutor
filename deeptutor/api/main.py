@@ -287,24 +287,26 @@ async def _start_api_services(app, application_container, cleanup, progress_port
                 )
 
             cron_service.change_notifier = _notify_cron_change
+            cleanup.callback(setattr, cron_service, "change_notifier", None)
     except Exception:
         logger.exception("Failed to configure cron change notifications")
 
     from deeptutor.modules.services import module_service_callbacks
+    from deeptutor.nimi import is_nimi_worker
     from deeptutor.runtime.background_leader import BackgroundLeaderSupervisor
     from deeptutor.services.codex_auth.scheduler import CodexCatalogRefreshScheduler
 
-    catalog_scheduler = CodexCatalogRefreshScheduler()
+    catalog_scheduler = None if is_nimi_worker() else CodexCatalogRefreshScheduler()
     background_supervisor = BackgroundLeaderSupervisor(
         application_container.coordinator,
         application_container.worker_id,
         start_callbacks=[
             *module_service_callbacks("start", application_container),
-            catalog_scheduler.start,
+            *([catalog_scheduler.start] if catalog_scheduler else []),
         ],
         stop_callbacks=[
             *module_service_callbacks("stop", application_container),
-            catalog_scheduler.stop,
+            *([catalog_scheduler.stop] if catalog_scheduler else []),
         ],
         recovery_callback=application_container.recover_once,
         control_callback=_handle_background_command,

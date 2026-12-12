@@ -8,7 +8,6 @@ UI preferences, configuration catalog management, and detailed streamed tests.
 from __future__ import annotations
 
 import asyncio
-import os
 from collections.abc import Iterator
 import contextlib
 from copy import deepcopy
@@ -25,8 +24,8 @@ logger = logging.getLogger(__name__)
 
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.model_access import allowed_llm_options
+from deeptutor.nimi import is_nimi_worker
 from deeptutor.services.codebuddy_auth import get_codebuddy_auth_service
-from deeptutor.services.github_copilot_auth import get_github_copilot_auth_service
 from deeptutor.services.codex_auth import (
     CodexAuthError,
     get_codex_oauth_service,
@@ -64,6 +63,7 @@ from deeptutor.services.config.settings_profile import (
     export_settings_profile,
     review_settings_profile_import,
 )
+from deeptutor.services.github_copilot_auth import get_github_copilot_auth_service
 from deeptutor.services.llm.config import clear_llm_config_cache
 from deeptutor.services.model_selection import list_llm_options
 from deeptutor.services.path_service import get_path_service
@@ -1117,8 +1117,8 @@ async def _run_copilot_auth_action(
     action: str,
 ) -> GitHubCopilotAuthStatusResponse:
     _require_settings_admin()
-    if os.environ.get("DEEPTUTOR_NIMI_SINGLE_OWNER") == "1":
-        raise HTTPException(status_code=403, detail="Choose AI models in Nimi App AIConfig.")
+    if is_nimi_worker():
+        raise HTTPException(status_code=403, detail="Use the Nimi button on the side to choose models.")
     response.headers["Cache-Control"] = "no-store"
     try:
         service = get_github_copilot_auth_service()
@@ -1915,11 +1915,14 @@ async def get_llm_options():
 
 
 def _require_nimi_catalog_unchanged(proposed: dict[str, Any], current: dict[str, Any]) -> None:
+    if not is_nimi_worker():
+        return
+
     proposed_services = restore_catalog_secrets(proposed, current).get("services") or {}
     current_services = current.get("services") or {}
     for name in ("llm", "task", "embedding", "tts", "stt", "imagegen", "videogen"):
         if proposed_services.get(name) != current_services.get(name):
-            raise HTTPException(status_code=400, detail="Configure AI models through Nimi App AIConfig.")
+            raise HTTPException(status_code=400, detail="Use the Nimi button on the side to choose models.")
 
 
 @router.put("/catalog")
@@ -2057,8 +2060,8 @@ async def apply_catalog_service(payload: CatalogServicePayload):
     """
 
     _require_settings_admin()
-    if payload.service != "search":
-        raise HTTPException(status_code=400, detail="Configure AI models through Nimi App AIConfig.")
+    if is_nimi_worker() and payload.service != "search":
+        raise HTTPException(status_code=400, detail="Use the Nimi button on the side to choose models.")
     service = get_model_catalog_service()
     current = service.load()
     draft_service = get_settings_draft_service()
@@ -2233,8 +2236,86 @@ async def test_provider_connection(payload: ProviderProbePayload):
 
 @router.post("/fetch-models")
 async def fetch_models_from_provider(payload: FetchModelsPayload):
+    """List selectable model IDs using the provider's own authentication.
+
+    Thin HTTP surface over ``factory.fetch_models`` so the settings UI can
+    populate a model picker. Copilot uses the caller's owner-private CLI login,
+    not the profile's API key or base URL.
+    """
+    if is_nimi_worker():
+        _require_settings_admin()
+        raise HTTPException(status_code=400, detail="Use the Nimi button on the side to choose models.")
+
     _require_settings_admin()
-    raise HTTPException(status_code=400, detail="Choose AI models in Nimi App AIConfig.")
+    from deeptutor.services.llm.factory import fetch_models as fetch_llm_models
+    from deeptutor.services.provider_registry import canonical_provider_name
+
+    base_url = (payload.base_url or "").strip()
+    binding = (payload.binding or "").strip().lower() or "openai"
+    canonical = canonical_provider_name(binding)
+    is_copilot = canonical == "github_copilot"
+    if not base_url and canonical not in {"codebuddy", "claude_code"} and not is_copilot:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="base_url is required for this provider.",
+        )
+
+    api_key = payload.api_key
+    api_format = (payload.api_format or "").strip().lower()
+    if is_copilot:
+        base_url, api_key, api_format = "", None, "auto"
+    elif payload.profile_id and (api_key == CATALOG_SECRET_MASK or not api_format):
+        service = get_model_catalog_service().load().get("services", {}).get(payload.service, {})
+        profile = next(
+            (item for item in service.get("profiles", []) if item.get("id") == payload.profile_id),
+            None,
+        )
+        if api_key == CATALOG_SECRET_MASK:
+            api_key = profile.get("api_key") if profile else None
+        if not api_format and profile:
+            api_format = str(profile.get("api_format") or "")
+
+    if canonical == "claude_code":
+        from deeptutor.services.llm.provider_core.claude_code_provider import (
+            fetch_claude_code_catalog_with_source,
+        )
+
+        models, source = await fetch_claude_code_catalog_with_source()
+        return {"models": models, "source": source}
+
+    if canonical == "codebuddy":
+        from deeptutor.services.llm.provider_core.codebuddy_models import (
+            fetch_codebuddy_models_with_source,
+        )
+
+        model_ids, source = await fetch_codebuddy_models_with_source(api_key)
+        return {
+            "models": [{"id": model_id, "name": model_id} for model_id in model_ids],
+            "source": source,
+        }
+
+    try:
+        model_ids = await fetch_llm_models(binding, base_url, api_key, api_format or "auto")
+    except Exception as exc:  # noqa: BLE001 — surface any provider error as 502
+        if is_copilot:
+            # OAuth exceptions can contain credential-bearing URLs or responses.
+            # Never echo or log their raw text at this public HTTP boundary.
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=(
+                    "Could not list GitHub Copilot models. "
+                    "Run: deeptutor provider login github-copilot "
+                    "for this account in the server's DeepTutor home, "
+                    "then retry. If already logged in, check Copilot access and connectivity."
+                ),
+            ) from None
+        logger.exception("Failed to fetch models from %s", base_url)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Provider request failed: {exc}",
+        ) from exc
+
+    return {"models": [{"id": model_id, "name": model_id} for model_id in model_ids]}
 
 
 @router.post("/model-capabilities")
@@ -2531,7 +2612,7 @@ async def preview_service(service: str, payload: ServicePreviewPayload):
 @router.post("/tests/{service}/start")
 async def start_service_test(service: str, payload: CatalogPayload | None = None):
     _require_settings_admin()
-    if service != "search":
+    if is_nimi_worker() and service != "search":
         raise HTTPException(status_code=400, detail="Manage and check AI models in Nimi.")
     catalog = None
     if payload is not None:

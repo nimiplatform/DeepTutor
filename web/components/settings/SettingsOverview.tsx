@@ -1,5 +1,6 @@
 "use client";
 
+import { isNimiApp } from "@/lib/nimi/carrier";
 import Link from "next/link";
 import { useCallback, type SetStateAction } from "react";
 import { ArrowRight } from "lucide-react";
@@ -138,7 +139,7 @@ export default function SettingsOverview() {
           }
         />
       </SettingSection>
-      {catalogEditable && <SettingSection
+      {catalogEditable && !isNimiApp && <SettingSection
         title={t("Set up chat first")}
         description={t("Connect a provider and choose a language model. Other services are optional.")}
       >
@@ -175,7 +176,7 @@ export default function SettingsOverview() {
           </Link>
         ))}
       </SettingSection>}
-      {catalogEditable && <SettingSection
+      {catalogEditable && !isNimiApp && <SettingSection
         title={t("Add more when you need it")}
         description={t("These services are not required for basic chat.")}
       >
