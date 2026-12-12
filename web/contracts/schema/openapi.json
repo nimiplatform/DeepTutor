@@ -8568,20 +8568,6 @@
         "title": "NetworkSettingsUpdate",
         "type": "object"
       },
-      "NimiSpeechVoiceUpdate": {
-        "properties": {
-          "voice_id": {
-            "maxLength": 256,
-            "title": "Voice Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "voice_id"
-        ],
-        "title": "NimiSpeechVoiceUpdate",
-        "type": "object"
-      },
       "NoteGeneration": {
         "additionalProperties": false,
         "description": "The learning block on the open note page this turn fills in.\n\nSent by the note companion when a block's own \"Generate\" runs. The server\nowns the instructions that follow from it, so the learner's message stays\nexactly what they see in the conversation.",
@@ -59369,79 +59355,6 @@
           }
         },
         "summary": "Update Network Settings",
-        "tags": [
-          "settings"
-        ]
-      }
-    },
-    "/api/settings/nimi-speech-voice": {
-      "put": {
-        "operationId": "update_nimi_speech_voice_api_settings_nimi_speech_voice_put",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "dt_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Dt Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NimiSpeechVoiceUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Update Nimi Speech Voice",
         "tags": [
           "settings"
         ]

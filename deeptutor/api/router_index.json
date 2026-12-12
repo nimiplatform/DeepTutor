@@ -1,5 +1,5 @@
 {
-  "fingerprint": "9b0a91a503513eecac4b525e751ae101184b6dd9f0337fbf1027477c529dd9a3",
+  "fingerprint": "bfc4be72add32f5e760133d5c8f660e205331c7b932e9e69e4978e573cbd2666",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -4076,14 +4076,6 @@
       {
         "path": "/voice-autoplay",
         "name": "update_voice_autoplay",
-        "kind": "http",
-        "methods": [
-          "PUT"
-        ]
-      },
-      {
-        "path": "/nimi-speech-voice",
-        "name": "update_nimi_speech_voice",
         "kind": "http",
         "methods": [
           "PUT"

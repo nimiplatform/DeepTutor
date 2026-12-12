@@ -32,6 +32,7 @@ import PartnerWorkspacePicker from "@/components/partners/PartnerWorkspacePicker
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
 import FaceEditor, { type FaceValue } from "@/components/partners/FaceEditor";
 import PartnerModelPicker from "@/components/partners/PartnerModelPicker";
+import { isNimiApp } from "@/lib/nimi/carrier";
 import PartnerModelSelect from "@/components/partners/PartnerModelSelect";
 import PartnerReplyLanguageSelect from "@/components/partners/PartnerReplyLanguageSelect";
 import SoulPicker from "@/components/partners/SoulPicker";
@@ -92,7 +93,7 @@ export default function NewPartnerPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    void (async () => {
+    if (!isNimiApp) void (async () => {
       try {
         const payload = await listLLMOptions();
         setLLMOptions(payload.options);
@@ -135,8 +136,10 @@ export default function NewPartnerPage() {
         name: name.trim(),
         description: description.trim() || undefined,
         soul,
-        llm_selection: selection,
-        backup_llm_selection: backupSelection,
+        ...(!isNimiApp && {
+          llm_selection: selection,
+          backup_llm_selection: backupSelection,
+        }),
         language: language || undefined,
         emoji: face.emoji || undefined,
         color: face.color || undefined,
@@ -215,7 +218,9 @@ export default function NewPartnerPage() {
     },
     mind: {
       title: t("Shape its mind"),
-      subtitle: t("The model it thinks with and the tools it may use."),
+      subtitle: isNimiApp
+        ? t("What this partner is allowed to use.")
+        : t("The model it thinks with and the tools it may use."),
     },
     library: {
       title: t("Hand over some knowledge"),
@@ -351,34 +356,38 @@ export default function NewPartnerPage() {
 
           {step === "mind" && (
             <div className="space-y-6">
-              <div>
-                <h3 className="mb-2 text-[13px] font-medium text-[var(--muted-foreground)]">
-                  {t("Primary model")}
-                </h3>
-                <PartnerModelPicker
-                  options={llmOptions}
-                  activeDefault={activeLLMDefault}
-                  value={selection}
-                  loading={llmLoading}
-                  error={llmError}
-                  onChange={setSelection}
-                />
-              </div>
-              <div>
-                <h3 className="mb-2 text-[13px] font-medium text-[var(--muted-foreground)]">
-                  {t("Backup model")}
-                </h3>
-                <PartnerModelSelect
-                  options={llmOptions}
-                  activeDefault={activeLLMDefault}
-                  value={backupSelection}
-                  loading={llmLoading}
-                  error={llmError}
-                  noneLabel={t("No backup")}
-                  noneDetail={t("Failed turns are not retried.")}
-                  onChange={setBackupSelection}
-                />
-              </div>
+              {!isNimiApp && (
+                <>
+                  <div>
+                    <h3 className="mb-2 text-[13px] font-medium text-[var(--muted-foreground)]">
+                      {t("Primary model")}
+                    </h3>
+                    <PartnerModelPicker
+                      options={llmOptions}
+                      activeDefault={activeLLMDefault}
+                      value={selection}
+                      loading={llmLoading}
+                      error={llmError}
+                      onChange={setSelection}
+                    />
+                  </div>
+                  <div>
+                    <h3 className="mb-2 text-[13px] font-medium text-[var(--muted-foreground)]">
+                      {t("Backup model")}
+                    </h3>
+                    <PartnerModelSelect
+                      options={llmOptions}
+                      activeDefault={activeLLMDefault}
+                      value={backupSelection}
+                      loading={llmLoading}
+                      error={llmError}
+                      noneLabel={t("No backup")}
+                      noneDetail={t("Failed turns are not retried.")}
+                      onChange={setBackupSelection}
+                    />
+                  </div>
+                </>
+              )}
               <ToolPicker
                 options={toolOptions}
                 enabledTools={enabledTools}
@@ -432,8 +441,10 @@ export default function NewPartnerPage() {
                       ? workspaceName
                       : t("Partner private workspace"),
                   ],
-                  [t("Model"), modelSummary],
-                  [t("Backup model"), backupSummary],
+                  ...(isNimiApp ? [] : [
+                    [t("Model"), modelSummary],
+                    [t("Backup model"), backupSummary],
+                  ]),
                   [
                     t("Tools"),
                     `${enabledTools.length} ${t("System tools")}${

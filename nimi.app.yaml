@@ -347,9 +347,6 @@ remote_access:
     - path: /api/settings/display
       methods: [GET]
       kind: http
-    - path: /api/settings/nimi-speech-voice
-      methods: [PUT]
-      kind: http
     - path: /api/settings/page-customization
       methods: [GET]
       kind: http

@@ -91,6 +91,7 @@ async def synthesize_speech(
     strip_markdown: bool = True,
     math_speak: bool | None = None,
     replay_for_user: str | None = None,
+    nimi_selection: dict[str, str] | None = None,
 ) -> tuple[bytes, str]:
     """Synthesize a complete audio file using the active TTS catalog selection."""
     if is_nimi_worker():
@@ -105,7 +106,10 @@ async def synthesize_speech(
         try:
             media = await job_media(
                 "speech-synthesize",
-                {"text": prepared, "voice": voice or "", "format": response_format or ""},
+                {
+                    "text": prepared, "voice": voice or "", "format": response_format or "",
+                    **({"selection": nimi_selection} if nimi_selection is not None else {}),
+                },
                 "audio/",
             )
             if len(media) != 1:

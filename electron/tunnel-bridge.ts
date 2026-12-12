@@ -119,7 +119,6 @@ export const DEEPTUTOR_MANIFEST_TUNNEL_ROUTES: readonly ManifestTunnelRouteEntry
   { path: '/api/sessions/:session_id/reply-language', methods: ['PATCH'], kind: 'http' },
   { path: '/api/settings', methods: ['GET'], kind: 'http' },
   { path: '/api/settings/display', methods: ['GET'], kind: 'http' },
-  { path: '/api/settings/nimi-speech-voice', methods: ['PUT'], kind: 'http' },
   { path: '/api/settings/page-customization', methods: ['GET'], kind: 'http' },
   { path: '/api/settings/page-customization/:section', methods: ['PUT'], kind: 'http' },
   { path: '/api/settings/readiness', methods: ['GET'], kind: 'http' },

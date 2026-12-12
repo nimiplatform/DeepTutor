@@ -86,16 +86,6 @@ async def speak(text: str, voice: str) -> Clip:
 
 def _configured_voice(language: str) -> str | None:
     """The Edge voice chosen in Settings > Text-to-Speech, when it speaks this language."""
-    if is_nimi_worker():
-        _ = language
-        try:
-            from deeptutor.services.settings.interface_settings import get_ui_settings
-
-            voice = str(get_ui_settings().get("nimi_speech_voice") or "").strip()
-            return voice or None
-        except Exception:
-            return None
-
     try:
         from deeptutor.services.config.provider_runtime import resolve_tts_runtime_config
 
@@ -223,7 +213,7 @@ async def narrate(
     cache = {} if cache is None else cache
     if is_nimi_worker():
         voiced = False
-        voice = _configured_voice(language)
+        voice = None
         provider = "nimi" if await _nimi_tts_ready() else None
     else:
         voiced = importlib.util.find_spec("edge_tts") is not None

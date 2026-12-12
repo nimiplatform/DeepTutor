@@ -35,12 +35,9 @@ function isWebCarrierActive(): boolean {
 }
 
 const connectivity = new EventTarget();
-let shellConnected = false;
 let mediaObserverInstalled = false;
 
 export function notifyWorkspaceConnectionChanged(): void {
-  const shell = getNimiShell();
-  shellConnected = Boolean(shell?.scope);
   connectivity.dispatchEvent(new Event('change'));
 }
 
@@ -68,11 +65,12 @@ export function watchWorkspaceConnection(update: () => void): () => void {
 
 export function workspaceConnected(): boolean {
   if (!isWebWorkspace) return true;
-  return Boolean(getNimiShell()?.scope) || shellConnected;
+  const scope = getNimiShell()?.scope;
+  return Boolean(scope && !scope.signal.aborted);
 }
 
 export function openWebModelSettings(): void {
-  getNimiShell()?.openModelDrawer('main');
+  getNimiShell()?.openCenter({ section: 'models', slotId: 'main' });
 }
 
 function isTunnelAssetUrl(url: URL): boolean {
@@ -86,7 +84,7 @@ function isTunnelAssetUrl(url: URL): boolean {
  * Hydrates `<img src="/files/...">`, `<audio>`, `<video>` and business download links
  * through `apiFetch` (which traverses the `<nimi-shell>` DC2 tunnel on Hosted Web / Mobile).
  */
-export function installTunnelMediaObserver(): () => void {
+export function installTunnelMediaObserver(signal: AbortSignal): () => void {
   if (mediaObserverInstalled || typeof document === 'undefined') {
     return () => {};
   }
@@ -116,11 +114,11 @@ export function installTunnelMediaObserver(): () => void {
     if (current && current.raw === parsed.href) return;
     const requestedHref = parsed.href;
     const tunnelPath = normalizeTunnelFileUrl(`${parsed.pathname}${parsed.search}`);
-    void apiFetch(tunnelPath)
+    void apiFetch(tunnelPath, { signal })
       .then(async (response) => {
         if (!response.ok) return;
         const blob = await response.blob();
-        if (!node.isConnected) return;
+        if (signal.aborted || !node.isConnected || node.getAttribute('src') !== raw) return;
         const previous = activeUrls.get(node);
         if (previous) URL.revokeObjectURL(previous.blobUrl);
         const blobUrl = URL.createObjectURL(blob);
@@ -180,21 +178,24 @@ export function installTunnelMediaObserver(): () => void {
       event.preventDefault();
       event.stopImmediatePropagation();
       void (async () => {
-        const response = await apiFetch(isTunnelAssetUrl(url) ? tunnelPath : url);
+        const response = await apiFetch(isTunnelAssetUrl(url) ? tunnelPath : url, { signal });
         if (!response.ok) throw new Error(`File download failed (HTTP ${response.status}).`);
         const blob = await response.blob();
         const name = anchor.download || fallbackName;
-        await saveAndroidFile(blob, name, new AbortController().signal);
-      })().catch((error) => notify(String(error), { tone: 'error' }));
+        await saveAndroidFile(blob, name, signal);
+      })().catch((error) => {
+        if (!signal.aborted) notify(String(error), { tone: 'error' });
+      });
       return;
     }
     if (!mobile && isTunnelAssetUrl(url)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       void (async () => {
-        const response = await apiFetch(tunnelPath);
+        const response = await apiFetch(tunnelPath, { signal });
         if (!response.ok) throw new Error(`File download failed (HTTP ${response.status}).`);
         const blob = await response.blob();
+        if (signal.aborted) return;
         const blobUrl = URL.createObjectURL(blob);
         if (hasDownload) {
           const temp = document.createElement('a');
@@ -208,7 +209,9 @@ export function installTunnelMediaObserver(): () => void {
           window.open(blobUrl, anchor.target || '_blank', 'noopener');
           window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
         }
-      })().catch((error) => notify(String(error), { tone: 'error' }));
+      })().catch((error) => {
+        if (!signal.aborted) notify(String(error), { tone: 'error' });
+      });
     }
   };
   document.addEventListener('click', handleWorkspaceClick, true);

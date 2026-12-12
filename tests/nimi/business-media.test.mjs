@@ -7,7 +7,17 @@ const { DeepTutorBusinessMedia } = await import(`data:text/javascript;base64,${B
 test('media uses only four closed public Jobs with Wave D1 slot selections and preserves task controls', async () => {
   const media = new DeepTutorBusinessMedia(); const calls = [];
   const services = {
-    aiConfig: { listOptions: async () => ({ kind: 'preset-voices', options: [{ voiceId: 'selected-preset', name: 'Selected' }] }) },
+    aiConfig: {
+      get: async ({ slotId }) => {
+        assert.equal(slotId, 'speech');
+        return { revision: '3', effectiveSelections: [
+          { capabilityContract: 'audio.synthesize', state: 'ready', resource: { oneofKind: 'cloud' } },
+        ], config: { capabilities: [
+          { capabilityContract: 'audio.synthesize', defaults: { voiceRef: { type: 'voice-asset', id: 'current' } } },
+        ] } };
+      },
+      listOptions: async () => ({ kind: 'preset-voices', options: [{ voiceId: 'selected-preset', name: 'Selected' }] }),
+    },
     ai: {
       scenarioJobs: {
         submit: async (spec, options) => {
@@ -32,10 +42,83 @@ test('media uses only four closed public Jobs with Wave D1 slot selections and p
   assert.equal(calls[2].spec.options.ratio, '16:9');
   assert.deepEqual(calls[2].options.selection, { slotId: 'video' });
   assert.deepEqual(calls.map(c => c.options.clientSubmissionId), ['speech', 'image', 'video']);
-  await assert.rejects(media.request('media.submit', { requestId: 'missing-voice', type: 'speech-synthesize', parameters: { text: 'hello', voice: '', format: '' } }, services, () => {}), /Choose a voice/);
-  assert.equal(calls.length, 3);
+  await media.request('media.submit', { requestId: 'current-voice', type: 'speech-synthesize', parameters: { text: 'hello', voice: '', format: '' } }, services, () => {});
+  assert.deepEqual(calls[3].spec.voiceRef, { type: 'voice-asset', id: 'current' });
+  assert.deepEqual((await media.request('media.voices', {}, services, () => {})).selected, calls[3].spec.voiceRef);
+  await assert.rejects(media.request('media.submit', { requestId: 'missing-voice', type: 'speech-synthesize', parameters: { text: 'hello', voice: 'wrong', format: '' } }, services, () => {}), /Choose a speaker voice/);
+  assert.equal(calls.length, 4);
   await assert.rejects(media.request('media.submit', { requestId: 'bad', type: 'voice-create', parameters: {} }, services, () => {}), /Unsupported/);
   await assert.rejects(media.request('media.submit', { requestId: 'bad', type: 'image-generate', parameters: { prompt: 'x', n: 1, provider: 'private' } }, services, () => {}), /Invalid/);
+});
+
+test('an audio overview pins both roles to one speech revision and local loadout', async () => {
+  const media = new DeepTutorBusinessMedia();
+  const submissions = [];
+  let revision = '4';
+  let voice = 'A';
+  let localRevision = '9';
+  let local = true;
+  const services = {
+    aiConfig: {
+      get: async ({ slotId }) => {
+        assert.equal(slotId, 'speech');
+        return {
+          revision,
+          config: { capabilities: [
+            { capabilityContract: 'audio.synthesize', defaults: { voiceRef: { type: 'preset', id: voice } } },
+          ] },
+          effectiveSelections: [{
+            capabilityContract: 'audio.synthesize', state: 'ready',
+            ...(local ? {
+              localLoadoutRevision: localRevision,
+              resource: { oneofKind: 'local', local: { loadoutRef: 'session-speakers' } },
+            } : { resource: { oneofKind: 'cloud' } }),
+          }],
+        };
+      },
+      listOptions: async () => ({ kind: 'preset-voices', options: [{ voiceId: 'A' }, { voiceId: 'B' }] }),
+    },
+    ai: { scenarioJobs: { submit: async (spec, options) => {
+      submissions.push({ voice: spec.voiceRef, selection: options.selection });
+      return { job: { jobId: 'job', scenarioType: spec.type, status: 'submitted', artifacts: [] } };
+    } } },
+  };
+  const request = (op, input) => media.request(op, input, services, () => {});
+  const { selection, selected } = await request('media.voices', {});
+  const submit = (id, speaker) => request('media.submit', {
+    requestId: id, type: 'speech-synthesize', parameters: { text: id, voice: speaker, format: 'mp3', selection },
+  });
+  assert.equal(selected.id, 'A');
+  assert.deepEqual(selection, {
+    expectedRevision: '4', expectedLocalLoadoutRef: 'session-speakers', expectedLocalLoadoutRevision: '9',
+  });
+  await submit('host', '');
+  await submit('expert', 'B');
+  assert.deepEqual(submissions.map(row => row.voice.id), ['A', 'B']);
+  for (const row of submissions) assert.deepEqual(row.selection, { slotId: 'speech', ...selection });
+  localRevision = '10';
+  await assert.rejects(submit('next-expert', 'B'), /Speech settings changed/);
+  localRevision = '9';
+  revision = '5';
+  voice = 'B';
+  await assert.rejects(submit('next-host', ''), /Speech settings changed/);
+  assert.equal(submissions.length, 2);
+  local = false;
+  assert.deepEqual((await request('media.voices', {})).selection, { expectedRevision: '5' });
+});
+
+test('media readiness only accepts the assigned slot and propagates configuration and session errors', async () => {
+  const media = new DeepTutorBusinessMedia();
+  const services = { aiConfig: { get: async ({ slotId }) => ({
+    revision: slotId === 'main' ? '1' : '2',
+    effectiveSelections: slotId === 'embed'
+      ? [{ capabilityContract: 'audio.synthesize', state: 'ready', reasons: [] }]
+      : [],
+  }) } };
+  assert.deepEqual(await media.request('media.config', {}, services, () => {}), { revision: '1', selections: [] });
+  await assert.rejects(media.request('media.config', {}, services, () => { throw new Error('revoked'); }), /revoked/);
+  services.aiConfig.get = async () => { throw new Error('unavailable'); };
+  await assert.rejects(media.request('media.config', {}, services, () => {}), /unavailable/);
 });
 
 test('audio larger than a pipe frame uploads as artifact and reaches Wave D1 speech-transcribe unchanged', async () => {

@@ -412,8 +412,12 @@ class PartnerRunner:
         options: PartnerTurnOptions | None = None,
     ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
         ensure_partner_workspace(self.partner_id)
-        primary = getattr(self.config, "llm_selection", None) or None
-        backup = getattr(self.config, "backup_llm_selection", None) or None
+        from deeptutor.nimi import is_nimi_worker
+
+        primary = backup = None
+        if not is_nimi_worker():
+            primary = getattr(self.config, "llm_selection", None) or None
+            backup = getattr(self.config, "backup_llm_selection", None) or None
 
         final_text, errors, events, generated_attachments = await self._execute_turn(
             msg,

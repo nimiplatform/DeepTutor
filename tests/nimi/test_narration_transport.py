@@ -17,11 +17,10 @@ def test_narrate_retains_timed_captions_when_nimi_speech_fails(monkeypatch) -> N
         raise RuntimeError("unavailable")
 
     monkeypatch.setattr(narration, "_nimi_tts_ready", ready)
-    monkeypatch.setattr(narration, "_configured_voice", lambda lang: "selected")
     monkeypatch.setattr(narration, "speak_with_settings", broken)
     cache = {}
     clips = asyncio.run(narration.narrate([NarrationLine("s1", "一句话。")], "zh", cache=cache))
-    assert attempts == [("一句话。", "selected")]
+    assert attempts == [("一句话。", None)]
     assert clips["s1"].audio is None and clips["s1"].captions
     assert cache["一句话。"] is clips["s1"]
 
@@ -37,16 +36,12 @@ def test_narration_uses_the_nimi_voice_and_reuses_completed_clips(monkeypatch):
         return Clip(text, 30, [(0, text)], b"clip")
 
     monkeypatch.setattr(narration, "_nimi_tts_ready", ready)
-    monkeypatch.setattr(
-        "deeptutor.services.settings.interface_settings.get_ui_settings",
-        lambda: {"nimi_speech_voice": "chosen"},
-    )
     monkeypatch.setattr(narration, "speak_with_settings", synthesize)
     cache = {}
     for language in ("en", "zh"):
         clips = asyncio.run(narration.narrate([NarrationLine("s1", "Hello")], language, cache=cache))
         assert clips["s1"].audio == b"clip"
-    assert calls == [("Hello", "chosen")]
+    assert calls == [("Hello", None)]
 
 
 def test_unconfigured_nimi_speech_keeps_captions_without_dispatch(monkeypatch):

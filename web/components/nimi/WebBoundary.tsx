@@ -53,8 +53,7 @@ async function attachMobileSessionIfNeeded(shell: NimiShellElement): Promise<voi
 
 export default function WebBoundary({ children }: { children: React.ReactNode }) {
   const [scope, setScope] = useState<NimiAppScope | null>(null);
-  const [viewKey, setViewKey] = useState('initial');
-  const [mountedOnce, setMountedOnce] = useState(false);
+  const [viewKey, setViewKey] = useState<string | null>(null);
   const [shellError, setShellError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -63,7 +62,7 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
     let syncGeneration = 0;
     let activeIdentityKey: string | null = null;
     let activeNamespace: string | null = null;
-    const stopMediaObserver = installTunnelMediaObserver();
+    let activeViewKey: string | null = null;
 
     const reportError = (error: unknown) => {
       if (controller.signal.aborted || isAbortError(error)) return;
@@ -72,14 +71,14 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
       setShellError(message);
     };
 
-    const resetSignedOutWorkspace = () => {
+    const resetWorkspace = () => {
+      activeViewKey = null;
       activeIdentityKey = null;
       activeNamespace = null;
       resetBrowserWorkspaceStorage();
       clearRetainedDraftOwner();
       setScope(null);
-      setMountedOnce(false);
-      setViewKey('initial');
+      setViewKey(null);
       notifyWorkspaceConnectionChanged();
     };
 
@@ -91,23 +90,25 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
 
         const sync = async () => {
           const generation = ++syncGeneration;
-          const currentScope = shell.scope;
-          const identity = shell.snapshot.identity;
+          const { identity, webView, pendingRevocation } = shell.snapshot;
+          // A Web view survives connection changes. Android owns only its live scope.
+          const currentScope = webView ? webView.scope : shell.scope;
+          const nextViewKey = webView?.viewKey ?? currentScope?.viewKey;
 
-          if (identity.status !== 'signed-in' || shell.snapshot.pendingRevocation) {
+          if (identity.status !== 'signed-in' || pendingRevocation || !nextViewKey) {
             setShellError(null);
-            resetSignedOutWorkspace();
+            resetWorkspace();
             return;
           }
 
           const rawIdentityKey = identity.user?.accountId || identity.viewKey;
           if (!rawIdentityKey) {
-            resetSignedOutWorkspace();
+            resetWorkspace();
             throw new Error('Signed-in Nimi identity is missing an account identifier.');
           }
 
-          if (activeIdentityKey !== null && activeIdentityKey !== rawIdentityKey) {
-            resetSignedOutWorkspace();
+          if (activeViewKey && (activeViewKey !== nextViewKey || activeIdentityKey !== rawIdentityKey)) {
+            resetWorkspace();
           }
 
           let ns = activeIdentityKey === rawIdentityKey ? activeNamespace : null;
@@ -117,14 +118,12 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
           }
 
           bindBrowserWorkspaceStorage(ns);
+          activeViewKey = nextViewKey;
           activeIdentityKey = rawIdentityKey;
           activeNamespace = ns;
           setShellError(null);
           setScope(currentScope);
-          if (currentScope) {
-            setMountedOnce(true);
-            setViewKey(currentScope.viewKey);
-          }
+          setViewKey(nextViewKey);
           notifyWorkspaceConnectionChanged();
         };
 
@@ -132,8 +131,6 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
           void sync().catch(reportError);
         };
 
-        await sync();
-        if (controller.signal.aborted) return;
         shell.addEventListener('nimi:scope-change', runSync);
         shell.addEventListener('nimi:state-change', runSync);
         shell.addEventListener('nimi:slot-change', runSync);
@@ -142,6 +139,7 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
           shell.removeEventListener('nimi:state-change', runSync);
           shell.removeEventListener('nimi:slot-change', runSync);
         };
+        runSync();
       })
       .catch(reportError);
 
@@ -149,9 +147,14 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
       controller.abort();
       syncGeneration += 1;
       cleanupShell?.();
-      stopMediaObserver();
+      resetBrowserWorkspaceStorage();
+      clearRetainedDraftOwner();
     };
   }, []);
+
+  useEffect(() => {
+    if (scope) return installTunnelMediaObserver(scope.signal);
+  }, [scope]);
 
   const copy = labels();
 
@@ -164,12 +167,12 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
             {shellError}
           </p>
         )}
-        {!scope && mountedOnce && (
+        {!scope && viewKey && (
           <p className="dt-offline" role="status">
             {copy.offline}
           </p>
         )}
-        {!mountedOnce && !scope ? (
+        {!viewKey ? (
           <p role="status" className="dt-web-status">
             {copy.signIn}
           </p>

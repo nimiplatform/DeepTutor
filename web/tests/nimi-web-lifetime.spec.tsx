@@ -14,6 +14,7 @@ type FakeShell = {
       | { status: 'signed-out' | 'checking' | 'unavailable' }
       | { status: 'signed-in'; user: { accountId: string; displayName: string } | null; viewKey: string };
     runtime: { status: string };
+    webView: { viewKey: string; scope: FakeShell['scope'] } | null;
   };
   session: Record<string, unknown>;
   addEventListener: (name: string, fn: EventListener) => void;
@@ -85,11 +86,14 @@ afterEach(() => {
 });
 
 it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceStorage and handles idempotent rebinds + sign-out reset', async () => {
+  const original = new AbortController();
+  const initial = { viewKey: 'connection-1', signal: original.signal, client: {} };
   const fakeShell = createFakeShell({
-    scope: { viewKey: 'v1', signal: new AbortController().signal, client: {} },
+    scope: initial,
     snapshot: {
       identity: { status: 'signed-in', user: { accountId: 'acct-1', displayName: 'Learner' }, viewKey: 'v1' },
       runtime: { status: 'connected' },
+      webView: { viewKey: 'view-1', scope: initial },
     },
   });
   currentShell = fakeShell;
@@ -129,21 +133,46 @@ it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceS
 
   // Temporary disconnect while still signed-in keeps BusinessShell mounted with offline status.
   await act(async () => {
+    original.abort();
     fakeShell.scope = null;
     fakeShell.snapshot = {
       ...fakeShell.snapshot,
       runtime: { status: 'disconnected' },
+      webView: { viewKey: 'view-1', scope: null },
     };
     fakeShell.emit('nimi:scope-change');
   });
   expect(queryByTestId('business-shell')).not.toBeNull();
   expect(container.querySelector('.dt-offline')).not.toBeNull();
 
+  const mounted = businessShellMounts.mock.calls.length;
+  await act(async () => {
+    fakeShell.scope = { viewKey: 'connection-2', signal: new AbortController().signal, client: {} };
+    fakeShell.snapshot = {
+      ...fakeShell.snapshot,
+      runtime: { status: 'connected' },
+      webView: { viewKey: 'view-1', scope: fakeShell.scope },
+    };
+    fakeShell.emit('nimi:scope-change');
+  });
+  expect(queryByTestId('business-shell')).toBe(shellEl);
+  expect(container.querySelector('.dt-offline')).toBeNull();
+  expect(businessShellMounts).toHaveBeenCalledTimes(mounted);
+
+  // A revoked Web view cannot be retained just because the account is still signed in.
+  await act(async () => {
+    fakeShell.scope = null;
+    fakeShell.snapshot = { ...fakeShell.snapshot, runtime: { status: 'disconnected' }, webView: null };
+    fakeShell.emit('nimi:state-change');
+  });
+  expect(queryByTestId('business-shell')).toBeNull();
+
   // Sign-out must reset viewKey, unmount BusinessShell, unbind storage, and clear retainedDraftOwner.
   await act(async () => {
     fakeShell.scope = null;
     fakeShell.snapshot = {
       identity: { status: 'signed-out' },
+      webView: null,
       runtime: { status: 'disconnected' },
     };
     fakeShell.emit('nimi:state-change');
@@ -163,6 +192,7 @@ it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceS
     fakeShell.snapshot = {
       identity: { status: 'signed-in', user: { accountId: 'acct-2', displayName: 'Second Learner' }, viewKey: 'v2' },
       runtime: { status: 'connected' },
+      webView: { viewKey: 'view-2', scope: fakeShell.scope },
     };
     fakeShell.emit('nimi:scope-change');
   });

@@ -143,19 +143,83 @@ def test_catalog_media_writes_are_rejected_without_blocking_search_changes():
 
 
 @pytest.mark.asyncio
-async def test_read_aloud_uses_the_saved_app_voice_choice(monkeypatch):
+@pytest.mark.parametrize("voice_id", [None, "role-preset"])
+async def test_read_aloud_leaves_voice_to_speech_unless_overridden(monkeypatch, voice_id):
     from deeptutor.api.routers import voice
-    from deeptutor.services.settings import interface_settings
     calls=[]
     async def synthesize(text,**kwargs):
         calls.append((text,kwargs));return b"test-audio-bytes","audio/mpeg"
     class Request:
         async def is_disconnected(self):return False
     monkeypatch.setattr(voice,"synthesize_speech",synthesize)
-    monkeypatch.setattr(interface_settings,"get_ui_settings",lambda:{"nimi_speech_voice":"user-selected-preset"})
-    response=await voice.text_to_speech(voice.TTSRequest(text="Read this"),Request())
+    response=await voice.text_to_speech(voice.TTSRequest(text="Read this", voice=voice_id),Request())
     assert response.body==b"test-audio-bytes"
-    assert calls==[("Read this",{"voice":"user-selected-preset","response_format":None})]
+    assert calls==[("Read this",{"voice":voice_id,"response_format":None})]
+
+
+@pytest.mark.asyncio
+async def test_audio_overview_uses_current_speech_for_host_and_preserves_role_choices(monkeypatch):
+    from unittest.mock import AsyncMock
+    from deeptutor.nimi import media
+
+    transport = AsyncMock()
+    selection = {"expectedRevision": "2"}
+    transport.request.return_value = {
+        "selection": selection,
+        "selected": {"type": "preset", "id": "A"},
+        "voices": ["A", "B", "C"],
+    }
+    monkeypatch.setattr(media, "get_transport", lambda: transport)
+    assert await media.overview_voices(None, None) == ("A", "B", selection)
+    assert await media.overview_voices("C", None) == ("C", "A", selection)
+    assert await media.overview_voices(None, "C") == ("A", "C", selection)
+    transport.request.return_value["selected"] = {"type": "voice-asset", "id": "A"}
+    assert await media.overview_voices(None, None) == (None, "A", selection)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("roles", [{}, {"host_voice": "C", "expert_voice": "B"}])
+async def test_overview_stops_on_configuration_change_without_replaying_segments(monkeypatch, tmp_path, roles):
+    from unittest.mock import AsyncMock
+    from deeptutor.capabilities.audio_overview.pipeline import (
+        AudioOverviewPipeline, AudioOverviewScript, RetrievedContext,
+    )
+    from deeptutor.capabilities.audio_overview.request_config import AudioOverviewRequestConfig
+    from deeptutor.services.voice.base import VoiceProviderError
+
+    selection = {
+        "expectedRevision": "4", "expectedLocalLoadoutRef": "lesson", "expectedLocalLoadoutRevision": "9",
+    }
+    transport = AsyncMock()
+    transport.request.return_value = {
+        "selection": selection, "selected": {"type": "preset", "id": "A"}, "voices": ["A", "B", "C"],
+    }
+    monkeypatch.setattr(media, "get_transport", lambda: transport)
+    requests = []
+
+    async def submit(kind, parameters, mime):
+        requests.append(parameters)
+        if len(requests) == 2:
+            raise media.MediaError("Speech settings changed")
+        return [(b"first segment", "audio/mpeg")]
+
+    monkeypatch.setattr(media, "job_media", submit)
+    pipeline = AudioOverviewPipeline(
+        language="en", system_prompt="Script", instruction_prompt="Listen", workspace_output_dir=tmp_path,
+    )
+    script = AudioOverviewScript(title="Speaker test", segments=[
+        {"speaker": role, "text": line, "source_ids": []}
+        for role, line in [("host", "Welcome"), ("expert", "Hello"), ("host", "Question"), ("expert", "Answer")]
+    ])
+    with pytest.raises(VoiceProviderError, match="Speech settings changed"):
+        await pipeline.publish(
+            turn_id="overview", script=script, context=RetrievedContext(answer="", citations=[]),
+            request_config=AudioOverviewRequestConfig(**roles),
+        )
+    transport.request.assert_awaited_once_with("media.voices", {})
+    assert [row["voice"] for row in requests] == [roles.get("host_voice", "A"), "B"]
+    assert [row["selection"] for row in requests] == [selection, selection]
+    assert not list(tmp_path.iterdir())
 
 
 def test_settings_readiness_uses_nimi_selection_states_without_provider_credentials():

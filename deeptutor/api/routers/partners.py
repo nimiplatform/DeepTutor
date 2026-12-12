@@ -452,6 +452,13 @@ def _validate_llm_selection_payload(
     value: dict[str, str] | None,
 ) -> dict[str, str] | None:
     """Validate a partner model selection against the shared LLM catalog."""
+    from deeptutor.nimi import is_nimi_worker
+
+    if is_nimi_worker():
+        if value is not None:
+            raise HTTPException(status_code=422, detail="Choose the partner model in Nimi Center.")
+        return None
+
     from deeptutor.multi_user.model_access import apply_allowed_llm_selection
     from deeptutor.services.config import get_model_catalog_service
     from deeptutor.services.model_selection import apply_llm_selection_to_catalog

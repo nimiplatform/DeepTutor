@@ -8,6 +8,36 @@ from deeptutor.services.embedding.config import EmbeddingConfig
 from deeptutor.services.session.provider_response_state import normalize_provider_response_state
 
 
+@pytest.mark.asyncio
+async def test_partner_uses_workspace_model_once_even_with_stale_primary_and_backup(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+
+    from deeptutor.api.routers.partners import _validate_llm_selection_payload
+    from deeptutor.services.partners import runtime
+
+    primary = {"profile_id": "old", "model_id": "primary"}
+    backup = {"profile_id": "old", "model_id": "backup"}
+    assert _validate_llm_selection_payload(None) is None
+    with pytest.raises(HTTPException) as error:
+        _validate_llm_selection_payload(primary)
+    assert error.value.status_code == 422
+
+    monkeypatch.setattr(runtime, "ensure_partner_workspace", lambda _: None)
+    execute = AsyncMock(return_value=("", ["unavailable"], [], []))
+    runner = SimpleNamespace(
+        partner_id="study",
+        config=SimpleNamespace(llm_selection=primary, backup_llm_selection=backup),
+        _execute_turn=execute,
+    )
+    message, _, _ = await runtime.PartnerRunner._run_turn(runner, object(), store=object())
+    assert "unavailable" in message
+    execute.assert_awaited_once()
+    assert execute.await_args.kwargs["selection"] is None
+
+
 def test_ordered_tool_outputs_continuity_and_results_survive_replay():
     tool = {
         "type": "function",

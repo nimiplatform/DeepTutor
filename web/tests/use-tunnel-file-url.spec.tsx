@@ -6,6 +6,7 @@ type FakeShell = {
   scope: { viewKey: string } | null;
   snapshot: { runtime: { status: string } };
   slotState?: { source: string; posture: string } | null;
+  openCenter: ReturnType<typeof vi.fn>;
   getSlotState: (slotId: string) => { source: string; posture: string } | null;
   addEventListener: (name: string, fn: EventListener) => void;
   removeEventListener: (name: string, fn: EventListener) => void;
@@ -23,7 +24,7 @@ import {
   normalizeTunnelFileUrl,
   useTunnelFileUrl,
 } from "@/lib/use-tunnel-file-url";
-import { workspaceTextStatus } from "@/lib/nimi/web-connection";
+import { openWebModelSettings, workspaceTextStatus } from "@/lib/nimi/web-connection";
 import {
   bindBrowserWorkspaceStorage,
   resetBrowserWorkspaceStorage,
@@ -35,6 +36,7 @@ function createFakeShell(status: string, hasScope = status === "connected"): Fak
     scope: hasScope ? { viewKey: "view-1" } : null,
     snapshot: { runtime: { status } },
     slotState: null,
+    openCenter: vi.fn(),
     getSlotState() {
       return this.slotState ?? null;
     },
@@ -300,6 +302,13 @@ describe("useTunnelFileUrl", () => {
       }),
     );
     view.unmount();
+  });
+
+  it("opens the workspace chat model in Nimi Center", () => {
+    const shell = createFakeShell("connected");
+    currentShell = shell;
+    openWebModelSettings();
+    expect(shell.openCenter).toHaveBeenCalledWith({ section: "models", slotId: "main" });
   });
 
   it("classifies real ModelConfigCapabilityPosture values accurately in workspaceTextStatus", () => {

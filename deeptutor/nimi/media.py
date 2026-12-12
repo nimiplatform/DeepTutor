@@ -63,9 +63,20 @@ async def ready_capabilities() -> set[str]:
     return {row["capabilityContract"] for row in value["selections"] if row["state"] == "ready"}
 
 
-async def preset_voice_ids() -> list[str]:
+async def overview_voices(
+    host: str | None, expert: str | None
+) -> tuple[str | None, str, dict[str, str]]:
+    """Bind both speakers to one speech configuration for the whole overview."""
     value = await get_transport().request("media.voices", {})
-    return [str(v) for v in value.get("voices") or [] if v]
+    selected = value["selected"]
+    presets = value["voices"]
+    if not host and not selected:
+        host = next((voice for voice in presets if voice != expert), None)
+    host_preset = host or (selected["id"] if selected and selected["type"] == "preset" else None)
+    expert = expert or next((voice for voice in presets if voice != host_preset), None)
+    if (not host and not selected) or not expert or expert == host_preset:
+        raise MediaError("Choose a speech model in Nimi Center that supports two distinct voices.")
+    return host_preset, expert, value["selection"]
 
 
 async def read_artifact(job_id: str, artifact: dict[str, Any]) -> tuple[bytes, str]:

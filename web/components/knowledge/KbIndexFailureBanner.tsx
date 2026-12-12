@@ -41,9 +41,10 @@ export default function KbIndexFailureBanner({
             type="button"
             className="inline-flex items-center gap-1.5 text-xs underline"
             onClick={() => {
-              const shell = getNimiShell();
-              if (failure.settingsHref === "/settings#embedding") shell?.openModelDrawer("embed");
-              else shell?.openModelDrawer("main");
+              getNimiShell()?.openCenter({
+                section: "models",
+                slotId: failure.settingsHref === "/settings#embedding" ? "embed" : "main",
+              });
             }}
           >
             <Settings className="h-3 w-3" />

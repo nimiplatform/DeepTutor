@@ -2,6 +2,28 @@ import { randomUUID } from 'node:crypto';
 import type { NimiElectronAppBusinessServices } from '@nimiplatform/kit/shell/electron/main';
 import type { NimiLocalAppScenarioJobSpec } from '@nimiplatform/sdk';
 
+import type { NimiAIConfigSnapshot } from '@nimiplatform/sdk/ai';
+
+async function defaultSpeechVoice(snapshot: NimiAIConfigSnapshot) {
+  const { extractAudioSynthesizeDefaultVoice } = await import('@nimiplatform/kit/core/openai-compat');
+  return extractAudioSynthesizeDefaultVoice(snapshot);
+}
+
+function speechSelection(snapshot: NimiAIConfigSnapshot) {
+  const speech = snapshot.effectiveSelections.find(row => row.capabilityContract === 'audio.synthesize');
+  if (speech?.state !== 'ready' || !snapshot.revision || snapshot.revision === '0') {
+    throw new Error('Choose an available speech model in Nimi Center.');
+  }
+  const loadout = speech.resource?.oneofKind === 'local' ? speech.resource.local : null;
+  return {
+    expectedRevision: snapshot.revision,
+    ...(loadout?.loadoutRef && speech.localLoadoutRevision ? {
+      expectedLocalLoadoutRef: loadout.loadoutRef,
+      expectedLocalLoadoutRevision: speech.localLoadoutRevision,
+    } : {}),
+  };
+}
+
 const CHUNK_BYTES = 512 * 1024;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 const DECLARED_SLOT_CONTRACTS = Object.freeze([
@@ -12,7 +34,6 @@ const DECLARED_SLOT_CONTRACTS = Object.freeze([
   { slotId: 'image', capabilityContract: 'image.generate' },
   { slotId: 'video', capabilityContract: 'video.generate' },
 ] as const);
-const CAPABILITIES = DECLARED_SLOT_CONTRACTS.map((entry) => entry.capabilityContract);
 const terminal = (status: string) => ['completed', 'failed', 'canceled', 'timeout'].includes(status);
 function object(value: unknown, keys: string[]): Record<string, any> {
   if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -53,43 +74,28 @@ export class DeepTutorBusinessMedia {
   async request(operation: string, raw: unknown, services: NimiElectronAppBusinessServices, guard: () => void, signal: AbortSignal) {
     if (operation === 'media.config') {
       object(raw, []);
-      const byCapability = new Map<string, { capabilityContract: string; state: string; reasons: readonly string[] }>();
-      let primaryRevision = '0';
+      const selections = [];
+      let revision = '0';
       for (const { slotId, capabilityContract } of DECLARED_SLOT_CONTRACTS) {
-        try {
-          const snapshot = await services.aiConfig.get({ slotId });
-          guard();
-          if (slotId === 'main' && snapshot.revision) primaryRevision = snapshot.revision;
-          const match = snapshot.effectiveSelections.find((row) => row.capabilityContract === capabilityContract);
-          if (match) {
-            byCapability.set(capabilityContract, {
-              capabilityContract: match.capabilityContract,
-              state: match.state,
-              reasons: match.reasons,
-            });
-          } else {
-            for (const row of snapshot.effectiveSelections) {
-              if (CAPABILITIES.includes(row.capabilityContract as (typeof CAPABILITIES)[number]) && !byCapability.has(row.capabilityContract)) {
-                byCapability.set(row.capabilityContract, {
-                  capabilityContract: row.capabilityContract,
-                  state: row.state,
-                  reasons: row.reasons,
-                });
-              }
-            }
-          }
-        } catch {
-          // Slot not yet configured; omit so readiness classifies it as not_selected.
-        }
+        const snapshot = await services.aiConfig.get({ slotId });
+        guard();
+        if (slotId === 'main') revision = snapshot.revision;
+        const match = snapshot.effectiveSelections.find((row) => row.capabilityContract === capabilityContract);
+        if (match) selections.push({ capabilityContract, state: match.state, reasons: match.reasons });
       }
-      return { revision: primaryRevision, selections: [...byCapability.values()] };
+      return { revision, selections };
     }
     if (operation === 'media.voices') {
       object(raw, []);
+      const snapshot = await services.aiConfig.get({ slotId: 'speech' });
+      guard();
+      const selection = speechSelection(snapshot);
+      const selected = await defaultSpeechVoice(snapshot);
+      guard();
       const voices = await services.aiConfig.listOptions({ kind: 'preset-voices', slotId: 'speech' });
       guard();
       if (voices.kind !== 'preset-voices') throw new Error('Nimi returned an unexpected voice list.');
-      return { voices: voices.options.map(voice => voice.voiceId) };
+      return { selected, selection, voices: voices.options.map(voice => voice.voiceId) };
     }
     if (operation === 'media.audio.begin') {
       const input = object(raw, ['sizeBytes']);
@@ -116,17 +122,35 @@ export class DeepTutorBusinessMedia {
       const id = requestId(input.requestId);
       let spec: NimiLocalAppScenarioJobSpec;
       let slotId: 'speech' | 'transcribe' | 'image' | 'video';
+      let pinnedSpeech: ReturnType<typeof speechSelection> | undefined;
       if (input.type === 'speech-synthesize') {
         slotId = 'speech';
-        const p = object(input.parameters, ['text', 'voice', 'format']);
-        const voices = await services.aiConfig.listOptions({ kind: 'preset-voices', slotId: 'speech' });
+        const p = object(input.parameters, ['text', 'voice', 'format', 'selection']);
+        const voice = text(p.voice, true);
+        const snapshot = await services.aiConfig.get({ slotId });
         guard();
-        if (voices.kind !== 'preset-voices') throw new Error('Nimi returned an unexpected voice list.');
-        if ((voices.options.length > 0 || p.voice) && !voices.options.some(voice => voice.voiceId === p.voice)) {
-          throw new Error('Choose a voice for the selected model in Settings > Text-to-Speech.');
+        if (p.selection !== undefined) {
+          const expected = object(p.selection, ['expectedRevision', 'expectedLocalLoadoutRef', 'expectedLocalLoadoutRevision']);
+          pinnedSpeech = speechSelection(snapshot);
+          if (expected.expectedRevision !== pinnedSpeech.expectedRevision
+            || expected.expectedLocalLoadoutRef !== pinnedSpeech.expectedLocalLoadoutRef
+            || expected.expectedLocalLoadoutRevision !== pinnedSpeech.expectedLocalLoadoutRevision) {
+            throw new Error('Speech settings changed. Start a new audio overview to use the new settings.');
+          }
+        }
+        const voiceRef = voice
+          ? { type: 'preset' as const, id: voice }
+          : await defaultSpeechVoice(snapshot);
+        guard();
+        if (voice) {
+          const voices = await services.aiConfig.listOptions({ kind: 'preset-voices', slotId });
+          guard();
+          if (voices.kind !== 'preset-voices' || !voices.options.some(option => option.voiceId === voice)) {
+            throw new Error('Choose a speaker voice supported by the current speech model in Nimi Center.');
+          }
         }
         spec = { type: 'speech-synthesize', text: text(p.text), language: '', audioFormat: text(p.format, true),
-          emotion: '', voiceRef: p.voice ? { type: 'preset', id: text(p.voice) } : null, timingMode: 'none', voiceRenderHints: null };
+          emotion: '', voiceRef, timingMode: 'none', voiceRenderHints: null };
       } else if (input.type === 'speech-transcribe') {
         slotId = 'transcribe';
         const p = object(input.parameters, ['mimeType', 'language', 'timestamps']);
@@ -187,7 +211,7 @@ export class DeepTutorBusinessMedia {
       } else throw new Error('Unsupported media task.');
       const result = await services.ai.scenarioJobs.submit(spec, {
         clientSubmissionId: id,
-        selection: { slotId },
+        selection: { slotId, ...pinnedSpeech },
       });
       guard(); return jobProjection(result.job);
     }

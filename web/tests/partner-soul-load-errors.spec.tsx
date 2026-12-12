@@ -11,7 +11,12 @@ vi.mock("@/components/partners/PartnerModelSelect", () => ({ default: () => null
 vi.mock("@/components/partners/PartnerWorkspacePicker", () => ({ default: () => null }));
 vi.mock("@/components/partners/ToolPicker", () => ({ default: () => null }));
 vi.mock("@/components/partners/AssetPicker", () => ({ default: () => null }));
-vi.mock("@/lib/llm-options", () => ({ listLLMOptions: async () => ({ options: [], active: null }) }));
+const { carrier, listLLMOptions } = vi.hoisted(() => ({
+  carrier: { isNimiApp: false },
+  listLLMOptions: vi.fn(async () => ({ options: [], active: null })),
+}));
+vi.mock("@/lib/nimi/carrier", () => carrier);
+vi.mock("@/lib/llm-options", () => ({ listLLMOptions }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
   return { ...actual, apiUrl: (url: string) => url, apiFetch: vi.fn() };
@@ -34,6 +39,21 @@ function setup(status: number, content = "Existing persona") {
 function soulSection() {
   return within(screen.getByRole("heading", { name: "Soul" }).closest("section")!);
 }
+
+it.each([true, false])("preserves partner tools and scopes model choices to standalone (Nimi %s)", async (nimi) => {
+  carrier.isNimiApp = nimi;
+  setup(200);
+  try {
+    render(<PartnerConfigure partner={partner} onToast={vi.fn()} onUpdated={vi.fn()} />);
+    await waitFor(() => expect(soulSection().getByRole("textbox")).toHaveValue("Existing persona"));
+    expect(screen.getByRole("heading", { name: "Tools" })).toBeInTheDocument();
+    expect(Boolean(screen.queryByText("Primary model"))).toBe(!nimi);
+    expect(Boolean(screen.queryByText("Backup model"))).toBe(!nimi);
+    expect(listLLMOptions).toHaveBeenCalledTimes(nimi ? 0 : 1);
+  } finally {
+    carrier.isNimiApp = false;
+  }
+});
 
 it("does not allow a failed persona read to be saved as an empty document", async () => {
   setup(503);

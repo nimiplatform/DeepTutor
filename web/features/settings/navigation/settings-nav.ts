@@ -127,7 +127,7 @@ const MODEL_CHILDREN: SettingsLeaf[] = [
     key: "voice",
     href: "/settings/voice",
     label: "settings.nav.voice",
-    blurb: isNimiApp ? "Read-aloud voice" : "Speech synthesis and transcription models with saved providers.",
+    blurb: isNimiApp ? "How spoken replies behave in chat." : "Speech synthesis and transcription models with saved providers.",
     icon: AudioLines,
     tile: "bg-rose-500/10 text-rose-600",
   },

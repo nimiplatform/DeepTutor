@@ -584,7 +584,6 @@
     "/api/settings/mineru/test",
     "/api/settings/model-capabilities",
     "/api/settings/network",
-    "/api/settings/nimi-speech-voice",
     "/api/settings/page-customization",
     "/api/settings/page-customization/chat",
     "/api/settings/page-customization/learning",

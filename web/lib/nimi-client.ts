@@ -16,15 +16,3 @@ export async function readNimiModelConfiguration(
   }
   return scope.client.aiConfig.get({ slotId });
 }
-
-export async function readNimiVoices() {
-  const shell = getNimiShell() ?? await waitForNimiShell();
-  const scope = shell.scope;
-  if (!scope) {
-    throw new Error("Nimi session is unavailable.");
-  }
-  return scope.client.aiConfig.listOptions({
-    kind: "preset-voices",
-    slotId: "speech",
-  });
-}

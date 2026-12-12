@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, Save, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { isNimiApp } from "@/lib/nimi/carrier";
 import PartnerModelSelect from "@/components/partners/PartnerModelSelect";
 import PartnerReplyLanguageSelect from "@/components/partners/PartnerReplyLanguageSelect";
 import { listLLMOptions, type LLMOption } from "@/lib/llm-options";
@@ -142,7 +143,7 @@ export default function PartnerConfigure({
     void getPartnerAssets(partnerId)
       .then(setAssets)
       .catch(() => {});
-    void (async () => {
+    if (!isNimiApp) void (async () => {
       try {
         const payload = await listLLMOptions();
         setLLMOptions(payload.options);
@@ -413,44 +414,46 @@ export default function PartnerConfigure({
         <SoulEditor value={soul} onChange={setSoul} heightClass="h-[280px]" />
       </Section>
 
-      <Section
-        title={t("Model")}
-        description={t(
-          "The primary model answers every turn; if it fails outright, the turn is retried once on the backup.",
-        )}
-      >
-        <div className="max-w-md space-y-3">
-          <div>
-            <label className="mb-1 block text-[12px] font-medium">
-              {t("Primary model")}
-            </label>
-            <PartnerModelSelect
-              options={llmOptions}
-              activeDefault={activeLLMDefault}
-              value={selection}
-              loading={llmLoading}
-              error={llmError}
-              noneLabel={t("System default")}
-              onChange={(next) => void saveModel(next)}
-            />
+      {!isNimiApp && (
+        <Section
+          title={t("Model")}
+          description={t(
+            "The primary model answers every turn; if it fails outright, the turn is retried once on the backup.",
+          )}
+        >
+          <div className="max-w-md space-y-3">
+            <div>
+              <label className="mb-1 block text-[12px] font-medium">
+                {t("Primary model")}
+              </label>
+              <PartnerModelSelect
+                options={llmOptions}
+                activeDefault={activeLLMDefault}
+                value={selection}
+                loading={llmLoading}
+                error={llmError}
+                noneLabel={t("System default")}
+                onChange={(next) => void saveModel(next)}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[12px] font-medium">
+                {t("Backup model")}
+              </label>
+              <PartnerModelSelect
+                options={llmOptions}
+                activeDefault={activeLLMDefault}
+                value={backupSelection}
+                loading={llmLoading}
+                error={llmError}
+                noneLabel={t("No backup")}
+                noneDetail={t("Failed turns are not retried.")}
+                onChange={(next) => void saveBackupModel(next)}
+              />
+            </div>
           </div>
-          <div>
-            <label className="mb-1 block text-[12px] font-medium">
-              {t("Backup model")}
-            </label>
-            <PartnerModelSelect
-              options={llmOptions}
-              activeDefault={activeLLMDefault}
-              value={backupSelection}
-              loading={llmLoading}
-              error={llmError}
-              noneLabel={t("No backup")}
-              noneDetail={t("Failed turns are not retried.")}
-              onChange={(next) => void saveBackupModel(next)}
-            />
-          </div>
-        </div>
-      </Section>
+        </Section>
+      )}
 
       <Section
         title={t("Tools")}

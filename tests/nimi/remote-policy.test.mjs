@@ -37,8 +37,7 @@ test('existing Nimi media actions use their declared read and explicit recovery 
 test('the current backend projection preserves the closed file and PC-setup boundaries', () => {
   assert.equal(resolveBusinessRoute('documents.read', 'GET /files/library/{file_id}/download',
     {file_id:'original-file'}, '').path, '/files/library/original-file/download');
-  assert.equal(resolveBusinessRoute('preferences.write', 'PUT /api/settings/nimi-speech-voice', {}, '').path,
-    '/api/settings/nimi-speech-voice');
+  assert.throws(() => resolveBusinessRoute('preferences.write', 'PUT /api/settings/nimi-speech-voice', {}, ''), /not exposed/);
   assert.throws(()=>resolveBusinessRoute('documents.write', 'POST /files/library/{file_id}/restore',
     {file_id:'original-file'}, ''), /not exposed/);
   assert.throws(()=>resolveBusinessRoute('learning.read', 'DELETE /api/sessions/{session_id}/purge',

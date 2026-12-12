@@ -22,7 +22,6 @@ const ALLOWED_SETTINGS_ROUTES: ReadonlyMap<string, ReadonlySet<string>> = new Ma
   ['/api/settings/readiness', new Set(['get'])],
   ['/api/settings/display', new Set(['get'])],
   ['/api/settings/ui', new Set(['get', 'put'])],
-  ['/api/settings/nimi-speech-voice', new Set(['put'])],
   ['/api/settings/page-customization', new Set(['get'])],
   ['/api/settings/page-customization/chat', new Set(['put'])],
   ['/api/settings/page-customization/learning', new Set(['put'])],

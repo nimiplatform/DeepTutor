@@ -272,7 +272,6 @@ test('tunnel allowlist and forwarder permit core learner workspace routes', asyn
     ['POST', '/api/voice/tts'],
     ['GET', '/files/library/f-1/download'],
     ['GET', '/files/outputs/file?path=workspace%2Fchat%2Fvideo_lesson%2Fturn-1%2Fartifacts%2Flesson.html'],
-    ['PUT', '/api/settings/nimi-speech-voice'],
     ['GET', '/api/settings/page-customization'],
     ['PUT', '/api/settings/page-customization/chat'],
     ['PUT', '/api/settings/page-customization/learning'],
@@ -346,6 +345,8 @@ test('tunnel forwarder injects private host cookie, strips set-cookie, and rejec
 
   const deniedSetup = await localRequest(h.forwarder.baseUrl, '/api/settings/providers', { method: 'POST', body: '{}' });
   assert.equal(deniedSetup.status, 403);
+  const deniedVoice = await localRequest(h.forwarder.baseUrl, '/api/settings/nimi-speech-voice', { method: 'PUT', body: '{}' });
+  assert.equal(deniedVoice.status, 403);
 
   const deniedOrigin = await localRequest(h.forwarder.baseUrl, '/api/sessions', {
     headers: { origin: 'https://evil.example' },

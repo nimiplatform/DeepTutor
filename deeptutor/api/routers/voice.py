@@ -85,11 +85,9 @@ async def text_to_speech(payload: TTSRequest, request: Request) -> Response:
     """Synthesize ``text`` to audio using the active TTS provider."""
     try:
         if is_nimi_worker():
-            from deeptutor.services.settings.interface_settings import get_ui_settings
-            selected_voice = payload.voice if payload.voice is not None else str(get_ui_settings().get("nimi_speech_voice") or "")
             audio, content_type = await while_connected(request, synthesize_speech(
                 payload.text,
-                voice=selected_voice,
+                voice=payload.voice,
                 response_format=payload.format,
             ))
         else:
