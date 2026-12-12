@@ -1,123 +1,42 @@
-Desktop, Web and Android development use public Nimi packages from the checked-in pnpm lockfile. Install with pnpm 10.34.9 and Node 24.24.0 or newer in the 24.x line. The upstream UI version and the Nimi App package version are maintained independently.
+# DeepTutor for Nimi
 
-The Nimi integration includes DeepTutor v1.7.6 (9fb92e0e). The supervised Electron worker keeps model selection in Nimi AIConfig and restricts remote access to the declared workspace routes.
+Study a document, ask questions about the material and save an explanation to a notebook. The [user guide](NIMI_APP.md) and [中文使用指南](NIMI_APP.zh-CN.md) cover first use, model choices, indexing and the location of your data.
 
-## Bilingual storefront presentation (`1.6.20` native candidate) — 2026-11-21
+## Running the Nimi edition
 
-- **Storefront metadata & assets**: `nimi.app.yaml` declares `metadata.author`, `homepage_url`, `support_url`, and `metadata.storefront` (`category: research-learning`, `default_locale: en`), bilingual user introductions (`NIMI_APP.md`, `NIMI_APP.zh.md`), 5 tags and 4 highlights per locale, and 12 real-UI `1280×720` static WebP screenshots under `assets/storefront/` (`cover` + 5 gallery items: `grounded-qa`, `knowledge-center`, `co-writer`, `notebooks`, `task-board`, localized for `en` and `zh`, generated from isolated fictional signal-processing workspaces with no account or path privacy leaks). Managed `.github/workflows/nimi-app-release.yml` is synced with `@nimiplatform/app-tools@0.16.0-rc.12` to aggregate and upload `*-storefront-media.zip`.
-- **Nimi Home preview (`zh` & `en`)**: Verified via source Nimi Home (`local_development_project_storefront`, `nimi-shell-file:` local grants) across both Chinese and English UI locales — display summary, category (`研究与学习` / `Research & Learning`), tags, 4 highlights, 5 gallery slides + lightbox + localized captions, and bilingual introduction prose with clickable HTTPS links all render cleanly.
-- **Release posture**: Adaptation-only authorization on this repository; `1.6.20` remains a local release-ready candidate (unpushed, untagged, no GitHub Release or Registry PR created, no hosted Web release in this round).
+This branch includes upstream DeepTutor v1.7.6 (`9fb92e0e`). The Nimi package and upstream interface have independent versions. Use Node 24.24.0 or newer in the 24.x line and pnpm 10.34.9. The lockfile resolves the public Nimi packages.
 
-## Upstream 1.7.4 sync, public Nimi 0.24 cohort & hosted Web candidate — 2026-11-21
+```sh
+pnpm install --frozen-lockfile
+pnpm run setup:python
+pnpm exec nimi-app dev --list-registrations
+```
 
-- **Upstream sync (`897fce52f` → `341af371b`)**: Preserves upstream ancestor history (`git merge-base --is-ancestor 341af371bf8143b2da3569084edf8e6cb46d7404 HEAD`) while keeping upstream's standalone desktop release workflows (`desktop-release.yml`, `desktop-notarization-diagnostics.yml`) out of the Nimi release channel. Retains all Nimi AI/media/session boundaries (`text.generate`, `text.embed`, `audio.synthesize`, `audio.transcribe`, `image.generate`, `video.generate`), routes upstream `1.7.4` `video_lesson` narration and `audio_overview` speech through Nimi `speech-synthesize`, preserves Nimi-safe in-place checkpoint folding in `deeptutor/agents/loop/agent_loop.py`, regenerates `web/contracts/schema/openapi.json`, `web/contracts/generated/api.ts` and `deeptutor/api/router_index.json` (55 routers, 734 routes), and classifies new `1.7.4` routes (`calendar`, `creations`, `learning-journal`, `task-board`, `file-preview`, `marginnote4`, read-only `modules`/`plugins`) in `electron/remote-policy.ts` under `deeptutor.workspace.v3`.
-- **Static hosted Web candidate (`nimi.web-bundle/v1`)**: `nimi.app.yaml` declares `public_slug: deeptutor`, `nimi-app sync` manages `.github/workflows/nimi-web-release.yml`, and `pnpm run build:web:release` (`vite.web.config.mjs` + `web-spa/`) builds `.nimi/local/web-release/nimi-web-1.6.20.zip` (29,997,013 bytes, SHA-256 `400df67041a796dd0c567e5697682522f86016f1a467e16293de8ed1534196bf`, 991 entries). All `.js`/`.mjs`/`.css`/`.wasm` assets live under `_releases/1.6.20/...`, no `/api` or root `/deeptutor-worker.js` Service Worker is required (business HTTP/stream/upload and media Blob loading run in-document over the workspace `MessagePort`), and Registry's `verifyHostedBundle` plus plain static-server Chromium rendering (root, deep-link `/notebooks`, PKCE redirect to `https://nimi.ai/account/connect?client_id=org.nimiplatform.deeptutor.web&redirect_uri=https%3A%2F%2Fdeeptutor.nimi.xyz%2F...`) pass without a dev proxy.
-- **PC version prerequisite for Web users**: Public Catalog currently lists Windows/macOS `1.6.18`, which declares only `runtime.consume` and does not expose `integration.provide` or `deeptutor.workspace.v3`. Ordinary users require **PC DeepTutor `>= 1.6.20`** installed and running in Nimi Home before using `https://deeptutor.nimi.xyz` (`https://nimi.ai/apps/deeptutor`).
-- **Windows production candidate & real PC acceptance**: `pnpm exec nimi-app check --production`, `pnpm run test:app` (31 Nimi Node, 101 Python, 1,411 frontend Node tests), `pnpm --dir web run typecheck`, `pnpm --dir web run architecture:check`, `pnpm --dir web run i18n:check`, `pnpm exec nimi-app build --target windows-x86_64 --production` and `pnpm exec nimi-app pack --target windows-x86_64 --production` (`dist/nimi-app/org.nimiplatform.deeptutor-1.6.20-windows-x86_64.nimiapp`, 1,912,645,490 bytes, SHA-256 `4ef1fee85eb19d1a3abf63fa88f29a249ea2ad8dcf45b10818347b57781aff05`) all pass. Resuming the existing Desktop-supervised registration (`dev-project-IwVhN-ON_NaHMQ8kpQb0HSlU` over CDP `127.0.0.1:51306`) preserved all three prior conversations, indexed the self-authored article `amber-observatory-20261120.md` into Knowledge Base `amber-h73-20261120` (`version-1`, 768-dim Nimi `text.embed`, `ready`), created and linked `1.7.4` Task Board card `ede3d75b64424861a16aa734020b974d` on `/kanban`, completed grounded Q&A session `unified_1795196335587_4fceb8d0` (`HV-H73-9041`, `林栖`, `19 分钟`, `06:40`, `Birch-Vault`, and `MISSING` for unspecified fields), verified HTTP 200 locatable source preview (`/api/knowledge-bases/amber-h73-20261120/file-preview-text/amber-observatory-20261120.md`), and saved/located/exported Notebook record `a12fc896` in `琥珀山谷 H73 验收笔记` (`daef8292`).
-- **NOT-VERIFIED**: Production GitHub Release tags (`v1.6.20`, `web-v1.6.20`), Registry human maintainer admission of `org.nimiplatform.deeptutor@1.6.20` and hosted Web source `org.nimiplatform.deeptutor.web` (`https://deeptutor.nimi.xyz`), macOS `1.6.20` native build/acceptance on a Darwin host, and live official-mode Web business Q&A/citation/notebook/reconnect against `https://deeptutor.nimi.xyz` (blocked until `org.nimiplatform.deeptutor.web` is admitted in official Realm and `1.6.20` PC is available; earlier local-cert `https://127.0.0.1:4485` `v3` session readback on `1.6.19` remains historical evidence below).
+Sign in to Nimi Home and enable Developer Mode before starting a session. Use `pnpm dev` for a new workspace or `pnpm exec nimi-app dev --resume <selector>` for an existing one. For browser development, use `pnpm run dev:web` and keep the PC app open. The Android development package requires the Android SDK and JDK 21.
 
-### Historical note — 1.6.19 local cohort (2026-11-14)
+The supervised launcher selects the Nimi renderer and starts the managed Python worker. Use the side button to change writing, embedding, speech, transcription, image or video models. The worker sends inference through Runtime. A disconnect stops access to that configuration. Reindex a knowledge base after an embedding-space change. The notebook, teaching flows, retrieval logic and PC services remain in DeepTutor.
 
-Prior Nimi development **1.6.19** used the local frozen SDK **0.24.0-rc.2**, Kit **0.24.0-rc.4** / native **0.24.0-rc.1**, App Tools **0.16.0-rc.2**, Coding **0.7.0** and Electron **45** cohort from `.nimi/local/packages/integration-20261114-android-http-rc.4/` with upstream **1.6.8**.
+Development data belongs to the selected registration. Keep its `userData/workspace` separate from installed profiles. A new sign-in does not move notebooks or files between registrations. Treat execution in the native workspace as running under the current operating-system user.
 
-## Local Web development — 2026-11-14
+## Development checks
 
-Keep the existing Desktop-supervised DeepTutor App running. Resume its current registration from `pnpm exec nimi-app dev --list-registrations`; do not create a replacement registration or a second Python process against its workspace. The existing Windows conversation **Windows Development Acceptance Check Explanation** was read back in that original registration.
+```sh
+pnpm exec nimi-app check --production
+pnpm exec nimi-app check --storefront --production
+pnpm --dir web run typecheck
+pnpm exec tsc -p tsconfig.electron.json --noEmit
+pnpm run build:renderer
+pnpm run build:web:release
+pnpm run test:app
+pnpm --dir web run test:unit
+node scripts/nimi-python.mjs -m pytest tests deeptutor/learning/tests -m "not integration and not redis_integration"
+```
 
-Run `pnpm dev:web -- --realm local` for the declared `https://127.0.0.1:4485/` source. `.env.web.local` supplies only the browser-trusted TLS certificate/key paths. Official Runtime-client login, Home source confirmation and Home Integration permission are required. Real Halliday login and source confirmation have passed, with **My PC** shown in the Web entry. After the user approved and installed the reviewed local certificate into Windows CurrentUser Root, the Service Worker and final v2 business connection also passed. No TLS validation was disabled.
+For Redis tests, use a disposable service and pass its URL through `DEEPTUTOR_TEST_REDIS_URL`. Live model integration tests require separate configuration. Test knowledge-base creation, search after reindexing and a reconnect with the same development registration before making an installed-app acceptance claim.
 
-For the optimized local Android/Web preview, set `DEEPTUTOR_OPTIMIZED_WEB=1` in the process environment, run `pnpm build:web -- --realm local`, then `pnpm dev:web -- --realm local` with the same flag. The normal development mode remains available without that flag. The optimized mode uses standard Next output and the public `next({ dev: false })` / `getRequestHandler()` HTTPS server on the same declared 4485 origin; default standalone builds remain unchanged. It loads the full existing UI, verifies the built public carrier/source configuration against the current declaration, and keeps the App Tools origin/coordination guard. Existing coordination routes run from their normal web working directory and strip cookies; no App business or Runtime proxy is added. Direct business HTTP requests remain rejected and protected files still need their initiating scoped document. Initial optimized scripts total about 5.04 MB, compared with the approximately 30.4 MB development layout chunk alone. The actual Android optimized entry reached the sign-in gate; that navigation recorded DOM content loaded at about 1.72 seconds and load at 3.08 seconds, not a general performance guarantee. This is an optimized local preview, not deployment or offline distribution.
+## Standalone DeepTutor
 
-The Web UI preserves the original Next.js learning product in a document bound to one public Kit Runtime scope. Scope replacement destroys that document; a same-scope iframe navigation obtains its own MessagePort. Service-worker requests use the actual initiating client document. Browser drafts and imported-agent IndexedDB data are partitioned by the verified consumer's opaque workspace namespace plus target identity; native storage keys are unchanged. No Host cookie, Nimi private bridge, model credential or optional DeepTutor business-login cookie is given to Web JavaScript.
-
-The PC provider retains the original Python service, accounts, saved learning sessions, notebooks, knowledge indexing, tools, Books, Mastery, Partners and durable-turn protocol. Machine setup and credential onboarding stay on the PC. Models shown in the Web settings are the PC App's effective configuration; changes are made in the native App, and available speech voices come from that same configuration.
-
-The earlier accepted Web slice used **`deeptutor.workspace.v2`**; final Web and Android revalidation uses **`deeptutor.workspace.v3`** as detailed below. It preserves grouped, closed routes from the existing OpenAPI owner, bounded file transfers and the original WebSocket commands/events. The v2 change fixes a concrete original consumer: image grading includes fresh image base64 in a WebSocket message, which exceeded v1's 128 KiB inline cap. `socket.send` now requires exactly one payload source (`data` or a completed caller/session-owned `uploadId`); the PC reassembles strict UTF-8 bytes, sends once, and consumes/releases the upload. The 16 MiB bound matches the existing Uvicorn worker. Closing a transport does not invent a durable learning-turn cancel or replay. v1 was used only for early development admission; its old Web permission is retired through Home, without replacing the original App registration or data.
-
-Current engineering verification reuses the earlier passing 21 Node, 88 Python/contracts and 1,134 frontend Node cases. Four frontend failures were resolved at their existing owners: Web storage now lives in `shared/storage`; coordination uses the shared API client; Web dev gets an isolated TypeScript configuration; and its exact Next-generated declaration is fenced from the native canonical declaration. All 10 related architecture/tooling checks pass. Four additional real-WebSocket regressions cover image-containing messages beyond 128 KiB, browser upload selection, exact original delivery without replay, ownership and refused-handshake cleanup; two React StrictMode regressions protect the document session and the iframe's one-time handshake. Host and frontend typechecks and App Tools check pass. The final `pnpm build:web -- --realm local` wrapper run also passed its complete Next route build and restored the canonical `next-env.d.ts`/TypeScript inputs while native and Web development stayed separate.
-
-Real Web learning acceptance read back the existing **Windows Development Acceptance Check Explanation** and its saved “7 multiplied by 8 is 56.” answer. A separate task through the original learning UI used the PC **Gemma 4 26B Q4 text-only v2** configuration, completed in 20 seconds, and correctly explained arithmetic mean and calculated `(8 + 12 + 16) / 3 = 12`. The model added a worked calculation beyond the requested two sentences; its actual output was preserved without another generation. The saved conversation is `unified_1794631109579_1ed0f723`, titled **Arithmetic Mean Definition and Calculation**. The real Download Markdown action produced a 644-byte file containing the complete question and answer, retained at `.nimi/local/web-acceptance/learning-answer.md`; screenshot `04-web-learning-complete.jpg` shows the result.
-
-One pre-business **Reconnect workspace** attempt coincided with the document losing its Nimi identity and requiring official recent verification. The App handler only replaces its business effect; it does not call Nimi sign-out/dispose or navigate. Existing observations do not establish whether HMR/pagehide or an identity expiry/invalidation caused that transition, so this is not claimed as normal reconnect behavior. Following the user's official verification, the prior source and v2 permissions were reused and the learning/export journey succeeded. The Web upstream-version badge keeps 1.6.8 and now identifies updates as PC-managed instead of attempting a deliberately unavailable machine-update route.
-
-**NOT-VERIFIED:** current image-grading model outcome (large-image transport has real-socket regression coverage only), document/media previews and other learning capabilities not exercised above, Save to Notebook's additional generated summary, same-scope full-iframe reload, different-account switching, production hosting and new installed/Catalog journeys. The local Android device slice is documented separately below; access from another physical device or network remains untested. The original native and prior versioned acceptance below retain their stated scopes; tests do not certify an unrun learning or media result.
-
-## Android local development — 2026-11-14
-
-The Android candidate preserves the live Next learning workspace at **https://127.0.0.1:4485** and the original PC-owned Python service, sessions, notebooks, files, models and durable turns. It is a local development APK, **not an offline renderer or independently distributed App**. The main frame uses `createMobileNimiAppSession`, Kit's Android plugin, system-browser login and the installed package/signature. Its source is `android-dev-scheme`: package `ai.nimi.apps.deeptutor.dev`, client `org.nimiplatform.deeptutor.android.dev`, origin `ai.nimi.apps.deeptutor.dev:/`, callback `ai.nimi.apps.deeptutor.dev:/oauth/callback`. The source needs `runtime.consume` and `integration.consume`, with **no direct capability contract refs**: AI remains with the original PC App. Home grants the unchanged `deeptutor.workspace.v2` operations separately.
-
-Each Runtime scope keeps an independent business document and one captured MessagePort. Identity-owned memory retains OS-selected files and unsubmitted chat input, references and selected capability/knowledge choices across the system picker. Returning to a new scope requires reopening the intended attachment/upload action, then explicitly choosing **Use selected files**. A detached upload control keeps its selection; an interrupted file handoff warns that the original task must be inspected before another submission. No old callback receives a new SDK client. The existing browser-storage partition remains the verified consumer namespace plus target identity. Reconnect observes saved PC turns rather than submitting another learning task.
-
-Chat Markdown, notebook, reading and Co-Writer Markdown/Word exports use the App's existing serialization before Android Save. Existing same-origin media/file download links also transfer through the captured App business connection. Native saving stages bounded 64 KiB chunks in the App's temporary cache, then opens `ACTION_CREATE_DOCUMENT` after bytes are complete, preserving the declared MIME type and Unicode filename. The identity shell reports the actual save result if the picker backgrounds Runtime. Native code receives file bytes and filenames, not Nimi credentials or a generic SDK proxy. The microphone uses its existing Web API path and still requires the real Android user permission; declaring `RECORD_AUDIO` does not prove recording works.
-
-Set JDK 21 `JAVA_HOME` and the installed `ANDROID_HOME`, then run `pnpm build:android:local`; new timestamped APKs are retained under `.nimi/local/android-candidates/`. The first candidate is `20261114T101731Z/deeptutor-1.6.19-android-local.apk`. Android must reach the exact 4485 HTTPS editor and local Realm/official sign-in services through the coordinated test setup. Debug-only networking trusts the existing public certificate on `127.0.0.1` and permits the declared loopback HTTP services; no private key is bundled. The Kit rc.4 cohort fixes the directly observed idle-Realm-connection EOF and retains no-cookie/no-redirect/no-retry semantics. SDK, App Tools and native tarballs retain their original frozen bytes, and earlier archives remain intact.
-
-Engineering checks pass: frontend types, App Tools check, 10 targeted file/provider tests, the two document StrictMode tests, and the frontend architecture check. Both Co-Writer integration cases passed; the lazy notebook picker test first exceeded its one-second query wait during parallel work, then passed alone without changing the assertion or product. The Android build initially exposed a missing direct WebKit dependency; after adding it, actual Java compilation and APK assembly passed. The original Native registration resumed through CDP 58482 and still listed **Arithmetic Mean Definition and Calculation** and **Windows Development Acceptance Check Explanation**; the 1.6.8 upstream badge is unchanged. Actual Android acceptance then completed official Halliday login, Home source confirmation and all 26 v2 operation grants. The original arithmetic-mean conversation reopened with its preserved answer **12**, Done state and one prior call; no Android inference was submitted. Two real Android Create Document/Save actions produced separate **662-byte Markdown** files in Downloads; both were pulled back as `.nimi/local/android-acceptance/mean-answer.md` and `mean-answer-copy.md` and contain the complete original question and answer. Android added `(1)` to the second destination, preserving the first file.
-
-Keep the distinct observed failures: initial cold loading timed out on the roughly 30.4 MB development layout chunk; a formal warm reload eventually reached the sign-in gate, after a long but unmeasured wait. The first Native connection check returned `runtime-service-unavailable`; a second explicit check passed and Home then read the v2 provider as available. The first Markdown save wrote the file but returned to a signed-out gate; its cause was not established. After a fresh official sign-in, the short-interval second Save retained Halliday, the original chat route and the Saved message, but the inner session read first failed; the visible Retry read restored the existing answer without replaying learning work. The system-renamed file was initially reported under the requested name; the App plugin now reads the actual SAF display name, with a truthful generic saved message if metadata cannot be read. That correction compiled in the preserved `20261114T114842Z` APK and passed the final device save below.
-
-The original phone composer placed the attachment and persona buttons over one another when the context-budget chip was present (28 logical pixels overlapped). Normal clicking was blocked; no force-click bypass was used. The toolbar now wraps and reserves a real attachment width. Final Web at 393×852 and actual Android both show separate rows and accept a normal attachment click. The original PC conversations remain unchanged. Screenshots and pulled files are under `.nimi/local/android-acceptance/`. Earlier Web acceptance retains its stated cohort and journeys.
-
-### v3 contract update and final Web/Android revalidation
-
-Two real `GET /api/sessions/{session_id}/nimi-media` requests returned 503 because the frontend OpenAPI snapshot omitted existing Python routes. The normal Python-owned exporter produced a preview in `.nimi/local/android-contract-preview/`; its turn protocol is unchanged. Before the final source switch, the shared source Runtime management transport became unavailable. After the user exited Home normally and the original Native Host was confirmed stopped, the existing Python exporter and TypeScript generator updated the formal projection, and the App-owned Integration ID advanced to `deeptutor.workspace.v3`. The Host build, frontend types, Python-to-OpenAPI drift check, TypeScript contract drift check and 15 targeted file/route/provider tests pass. A pre-existing real-WebSocket test was corrected to wait for client receipt of its actual echo instead of treating server receipt as client delivery. The actual composer draft regression and both document StrictMode cases also pass. After Home management recovered, the official registration list returned the same original 2026-10-28 data registration under a fresh selector, and guarded resume started its Native Host on CDP 58482. No replacement App registration or private route bypass was used. The first protected connection read returned the existing generic unavailable result; one explicit retry passed and the original two conversations remained listed. Home then confirmed the v3 target `iap_4903dda9ac7e1e6e96765ba1b577bd6d` as available and saved all 26 operations for each existing Web and Android source.
-
-The final optimized Web entry completed official Halliday sign-in and **Reconnect workspace**, then reopened both original conversations: the arithmetic-mean answer **12** with its prior Done state and one call, and the Windows acceptance answer **56**. The UI-triggered media query returned HTTP 200 through the Service Worker with `{"actions":[]}`. This verifies the repaired query, not a new media generation. Phone-width inspection confirmed the toolbar fix; the original Windows record was left open after restoring the viewport. Actual screenshots are `05-web-v3-original.jpg`, `06-web-v3-phone.jpg` and `07-web-v3-old-windows.jpg` in the acceptance directory.
-
-Final Android used `20261114T114842Z/deeptutor-1.6.19-android-local.apk` (11,475,459 bytes; SHA-256 `8e3f8d567e3147b44b8d833c6fb3ddc242907e2d21f0dea090c6b6c4bb30a390`). A fresh official system-browser sign-in completed; the paused earlier sign-in was canceled rather than reusing its old callback. The same arithmetic-mean record and its media query loaded, with the query reporting HTTP 200. A real system Save produced a third **662-byte Markdown** file under the original name with `(2)`. The outer Saved message reported that actual filename, and returning to the same session automatically loaded the original answer without Retry or resubmission. The first two exports were preserved; the third was pulled back as `mean-answer-v3-20261114.md` and its original question and answer checked. Screenshot `05-v3-mean-20261114-2320.png` records the final session.
-
-The Android system picker then selected the existing **215-byte** `deeptutor-android-source.txt` from Downloads. The complete unsubmitted test question and selected **Windows Development Acceptance Check Explanation** chat-history reference survived the picker. **Use selected files** stayed disabled until the user reopened **Add files → Attach files** in the current document. Explicit Use added the TXT attachment and the composer showed two context items. A subsequent formal **Disconnect → Connect** succeeded on the first attempt and retained the same session, original answer, draft and two context items. No Send or new inference was submitted. Screenshot `08-android-v3-attachment-recovered.png` records that state. This proves in-memory identity continuity for the selected file and chat-history reference; it does not prove knowledge-base indexing or process-death persistence.
-
-Android microphone capture, generated-media playback, other export formats, knowledge-base selection/indexing and offline distribution remain **NOT-VERIFIED**. A new Android learning turn is covered separately below. The empty-chat serif appearance looked unusually wide on one Android observation; Chrome showed the loaded Lora family at normal stretch with no non-identity transform. No cause or cross-device typography fix is claimed. The original two PC conversations, three Android Markdown exports and the single test attachment remain intact; that attachment-test question was never sent.
-
-The approved complete projection update adds the following **10 callable routes** under the unchanged closed policy and the same 26 operation names:
-
-| Operation | New callable route |
-| --- | --- |
-| learning.read | GET /api/sessions/recycle-bin |
-| learning.read | GET /api/sessions/{session_id}/nimi-media |
-| learning.write | POST /api/sessions/{session_id}/nimi-media/{request_id} |
-| learning.write | DELETE /api/sessions/{session_id}/purge |
-| learning.write | POST /api/sessions/{session_id}/restore |
-| preferences.write | PUT /api/settings/nimi-speech-voice |
-| documents.read | GET /files/library/ |
-| documents.read | GET /files/library/search |
-| documents.read | GET /files/library/{file_id} |
-| documents.read | GET /files/library/{file_id}/download |
-
-The voice route changes an existing App UI voice preference, not Nimi model selection or provider credentials. `/files/library/{file_id}/restore` POST stays excluded by the existing read-only files boundary. The update uses explicit **`deeptutor.workspace.v3`**, preserving the old v2 history and original PC data. After the two v3 grants were saved, Home revoked only this acceptance run's old Web/Android v2 grants. No purge, deletion or cleanup of old data was performed, and the remaining unexercised route additions remain NOT-VERIFIED.
-
-### New Android learning turn — 2026-11-15
-
-This bounded follow-up reused source checkpoint `c45443ea`, the final `20261114T114842Z` APK above, the optimized 4485 service and the existing v3 source/26-operation permission. No code, model or APK was changed. The original October 28 registration was selected from a fresh official list and normally resumed. Native Host 140792, frontend 151376:1467, Python 148648:18671 and optimized Web 142312:4485 remained running at handoff.
-
-The initial Home inspection still showed the original v3 provider unavailable even though Native could list the two saved conversations. One formal **Reconnect Nimi** action on the same Native Host displayed **Connection check passed**, after which Home rechecked the same target as available. Android then used one explicit **Reconnect workspace** action. The first unavailability has no established cause; this is a manual recovery result, not cold-start automatic readiness or a Runtime repair. No Host restart or new registration/grant was used to conceal it.
-
-The Android Home/new-chat action reached `/chat`. The earlier unsubmitted synthetic draft and its TXT/chat-history input references were still retained in identity memory; only those current input values/references were removed after confirming the new-chat route. The composer was then empty with zero context items. Android's read-only **Nimi models** panel showed **Gemma 4 26B Q4 text-only v2**, **Ready · On your PC**. No model setting changed.
-
-One question was sent at `2026-11-14T21:41:48.565Z`: **DT-ANDROID-6157**, asking in Chinese for the perimeter of a rectangle of length 8 cm and width 5 cm, with two explanatory sentences and no tools/network. The new saved conversation is `unified_1794692508981_146f2459`, titled **Rectangle Perimeter Calculation in Chinese**. Its actual answer was: “长方形的周长等于长与宽的和再乘以2。 计算过程为：(8 + 5) × 2 = 26，所以周长是26厘米。” The first terminal UI showed **Done · 8s · 1 calls**. The synthetic-only screenshot is `.nimi/local/android-acceptance/09-android-rectangle-6157.png`.
-
-Formal **Disconnect** removed the old business iframe. The first explicit **Connect my Runtime** restored a new document on the same saved session, with the original question, exact 26 cm answer, empty input and **1 calls**. The saved readback displayed **Done · 15s**; these are the two observed duration displays, not evidence of another submission. There was no second Send or Regenerate. Both original conversations — **Arithmetic Mean Definition and Calculation** and **Windows Development Acceptance Check Explanation** — remained listed. No file export, new attachment, new cloud resource or additional inference was used in this follow-up. The other Android limitations above remain unchanged.
-
-[App introduction and usage](NIMI_APP.md)
-
-## Windows candidate 1.6.14 — 2026-10-13
-
-Current media source: speech synthesis, microphone transcription and the existing image/video chat tools use Nimi App AIConfig and protected Jobs; the old App media-provider settings and execution route are closed. Binary media uses bounded pipe chunks. Job identities and recovery remain in the original conversation preferences, while completed files stay in the original workspace. The Settings readiness view reads Nimi effective selections, and read-aloud voices come from the public preset list. Search, PageIndex and Partner accounts remain App-owned.
-
-Windows supervised media acceptance with fixed Nimi 0.2.3-rc.1 now covers a real Qwen Image 3.0 Pro PNG (2752×1536, 1,607,727 bytes) and a single Seedance video generation (1280×720 H.264/AAC, 5.061950 seconds, 674,841 bytes). The MP4 played in the App, its motion was visually inspected, and the downloaded file passed full decoding. Both downloaded results remained available after reopening. The first image exposed Win32 path-length failures; the fix retains workspace identity, shortens the generated-result directory and uses extended paths only for private presentation I/O. The original completed Job was recovered after restarting the App without another submission. A second admitted image Job was explicitly canceled and its canceled state was read back. Post-generation saving failures now stop the model from requesting another paid generation.
-
-Actual failures are retained: the earlier image request supplied unsupported 1024×1024 geometry; the successful request used the selected model's defaults. Initial read-aloud lacked a voice choice; the restored dynamic preset control then exposed the shared Kit Host preset-query normalization gap. With published Kit 0.20.0 and fixed Nimi 0.2.3-rc.2, the same Chinese learning answer was successfully synthesized through Qwen3-TTS-Flash / Cherry: HTTP 200, 8,770,604 bytes, 182.72 seconds of 24 kHz mono PCM16 WAV. The actual browser audio player entered playback without decoder errors, the Stop control ended playback, and the actual output passed full decoding. The user also completed the real microphone test: `/api/voice/stt` returned HTTP 200 with “明天下午3点开会，请把预算调整为72万元。”, and the same text appeared in the composer without being sent to chat. Current source checks pass 14 Node tests, 55 Python tests, Host/frontend typechecks, i18n parity and focused workspace/readiness checks. Local output files are under `.nimi/local/windows-media-acceptance/`. The rebuilt Windows production package includes this media work and its frozen backend passed authenticated HTTP, origin rejection and Chinese notebook persistence checks. Installation of this candidate remains NOT-VERIFIED. Optional Manim and external FFmpeg prerequisites retain their existing scope.
-
-The candidate uses published SDK 0.21.0, Kit/native 0.20.0, App Tools 0.12.3 and Nimi Coding 0.6.5. Production check passes with the publisher's safety declaration. The earlier frozen Windows worker passed authenticated HTTP, unrelated-origin rejection and Chinese notebook persistence. Portable Python/build entries, owned Windows child-tree shutdown, executable suffixes and UTF-8 stdin/stdout replace Unix-only assumptions. The supervised App used MiMo v2.6-flash for a real Chinese learning question about six planned observations, four readings and missing values; the initial Qwen request was rejected as unsupported and is retained as a failure. Windows knowledge indexing and candidate installation remain NOT-VERIFIED. Earlier macOS evidence retains its original scope.
-
-## Catalog App support — 1.6.13
-
-[DeepTutor 1.6.13](https://github.com/nimiplatform/DeepTutor/releases/tag/v1.6.13) is published and [admitted by Registry PR #78](https://github.com/nimiplatform/nimi-app-registry/pull/78). Its frozen public npm lock uses SDK 0.21.0, Kit/native 0.19.2, App Tools 0.12.0 and Nimi Coding 0.6.5. No local Nimi dependency override remains. The installed App keeps its packaged native carrier and verifies the source Runtime peer, installed-App admission and protected session under Home supervision.
-
-Catalog AI acceptance passed on macOS arm64. After Home updated the official 1.6.12 package to 1.6.13, the original failed knowledge base successfully indexed one document with real 768-dimensional Nimi embeddings. LlamaIndex retrieval returned the source's Runtime Bridge project, BLUEBIRD-743 reference, SDK/Kit versions and delivery sequence; the answer was exported as Markdown. Existing chat and source data survived the update. This fixes the frozen backend's missing tiktoken encoding plugins. The frozen worker test and managed production tests/build/pack passed.
-
-Screenshots and exports are in `.nimi/local/released-dependencies-20261012/`. Windows and other unrun AI modalities remain **NOT-VERIFIED**. The upstream About badge still reports 1.6.8; Home and the native package identify the installed Nimi version. DeepTutor retains its Apache-2.0 license and App-owned learning workflows. Upstream documentation follows.
+The original command line, Python SDK and standalone web service retain their own provider and deployment settings. The upstream instructions below apply to those entry points. Earlier Nimi package reports are available in Git history.
 
 <div align="center">
 
@@ -407,170 +326,6 @@ Screenshots and exports are in `.nimi/local/released-dependencies-20261012/`. Wi
 - **2026-04-10** 📄 Our paper is live on arXiv — read the [preprint](https://arxiv.org/abs/2604.26962) for the design and ideas behind DeepTutor.
 - **2026-01-01** 🎊 Happy New Year! Join our [Discord](https://discord.gg/eRsjPgMU4t), [WeChat](https://github.com/HKUDS/DeepTutor/issues/78), or [Discussions](https://github.com/HKUDS/DeepTutor/discussions) — let's shape DeepTutor together.
 - **2025-12-29** 🎓 DeepTutor is officially released!
-
-## Nimi App integration
-
-This checkout adapts [HKUDS/DeepTutor](https://github.com/HKUDS/DeepTutor) at
-`897fce52f24bf22e6e50d8a3e4df532632a26322` (1.6.8, Apache-2.0).
-The current scope is formal Nimi integration and representative carrier
-acceptance. It does not certify every upstream feature or every model's output.
-There is no Release, Registry submission or public publication in this stage.
-
-### Carrier and package baseline
-
-- Next.js and the Python learning workflows remain App-owned. The supervised
-  Electron Host owns Python/renderer startup and shutdown, an authenticated
-  loopback business API, and SDK/Kit access. Python receives a bounded typed
-  model-step protocol, not Nimi credentials, subject selectors or private RPC.
-- Both the general LLM factory and the separate agentic client consume Nimi.
-  The App executes tools and preserves call/result IDs, ordering, opaque
-  continuity and successful terminal state. Failed or cancelled steps are not
-  silently replayed or converted into completed answers.
-- App Tools **0.7.4**, SDK **0.14.0**, Kit **0.10.1**, Kit-owned darwin-arm64
-  native **0.10.0**, nimi-coding **0.6.3**, pnpm **10.34.5**. Complete delivered
-  tarballs are selected through workspace overrides and the installed lockfile;
-  formal dependency version declarations remain in `package.json`.
-- Packaged Electron **42.11.4**; Desktop development Host **42.10.1**. The Python
-  `.venv` uses the original dependencies plus `dev,nimi-host`. The macOS arm64
-  payload contains real Next standalone assets and a frozen Python backend.
-- Current Runtime: clean Nimi commit `35ce54412`, binary SHA256
-  `4273731bf3f7cd45b0599e186910995d3825a57e6282792d127dc98256bacdd4`.
-  Earlier Cloud acceptance used the same functional D2 build with SHA256
-  `109108ba9a004e41edae8ff4868b41b832c8e0b11c111cb9c9cc11199535192c`.
-  It includes the complete-assistant-history Driver fix and the formal
-  non-thinking DeepSeek tool adapter. Runtime-only rebuilding did not replace
-  the npm package combination.
-- Text selection is currently Cloud `deepseek-flash`. Earlier representative
-  Local acceptance used Gemma 4 26B-A4B Q8_0. Embedding stayed on the same machine
-  selection: Nomic 768-dimensional GGUF embeddings, with Runtime-issued
-  `spaceId` persisted and checked against each index operation.
-
-### Representative evidence
-
-| Boundary / flow | Actual result |
-| --- | --- |
-| Same-package reference | Distinct reference App passed supervised text and embedding calls; no claim that the reference is DeepTutor. |
-| Real document and tools | The 15-page [Attention Is All You Need PDF](https://arxiv.org/abs/1706.03762) passed original parsing/indexing/retrieval, model/tool steps, cited response and notebook save/reopen. Local and Cloud evidence are recorded separately. |
-| Cloud Research | The initial report had errors. A native follow-up revision correctly checked Table 3 and page references; only that final turn was saved/reopened as notebook record `7b0b870c`. This is a revision-chain result, not one-shot success. |
-| Cloud Quiz / Solve | One four-option question passed wrong answer → retry → correct → reload and question-bank persistence (entry `10`). The quadratic task passed two methods and both substitutions, then notebook save/reopen (`7c871513`). |
-| Both text consumers | Cloud Co-Writer edited only the selected paragraph, reopened and exported the actual 152-byte Markdown file (`5faf9b388dc3`). Earlier Gemma evidence separately covered the general factory, Quiz and Solve. |
-| Scope and lifecycle | Reload during generation, explicit cancellation, subsequent new turn and same-registration reopen passed. Typed regressions cover scope invalidation and late-result rejection. Sync embedding cannot stop active native inference; late results are discarded before index commit. |
-| Same-Host Runtime recovery | After idle Runtime restart, the first new request failed with `runtime-service-unavailable`. Formal `auth.status` → `aiConfig.get` recovered on the same Host. The global **Reconnect Nimi** action now performs these reads without changing models or replaying work. Unsent input remained unchanged; an explicit subsequent send created a new successful turn (`turn_1789551600563_c13bfe6abf`). |
-| Preview boundary | A same-origin page opened through the real web preview could not read its parent (`SecurityError`). Preview scripts do not inherit the parent's Nimi bridge. |
-| Builds and checks | App Tools sync/check, TypeScript, targeted boundary tests and actual Next/PyInstaller/Electron builds passed. The frozen backend passed authenticated HTTP and Chinese notebook persistence. |
-| Installed carrier | Manager verified the final local package through Desktop import and two formal launches on macOS arm64 D2. Notebook `d1e21bd6` and session `unified_1789554736520_5ae6864e` reopened after Stop → Launch; Nimi Access and the public `deepseek-flash` configuration read were ready. |
-
-The first planned in-flight restart target completed **31.6 seconds before**
-Runtime stopped; that attempt proves only idle-restart behavior. Live Runtime
-interruption and account-switch journeys remain **NOT-VERIFIED**. They are not
-inferred from the cancellation tests or a successful reconnect. No full Gemma
-or optional-backend regression is required for this integration delivery.
-
-The App's conversation budget defaults to **32,768 estimated tokens**, including
-actual output reserve and `max(1024, ceil(input * 10%))` safety margin. This is an
-App policy, not the model's physical window. Guard, trace and composer use the
-same request projection. Opaque continuity contributes only known transport
-bytes; internal tokens remain unknown. Explicit
-`capabilities.chat.working_context_budget` in `data/user/settings/agents.yaml`
-takes precedence. Unread tool evidence is not silently erased to fit.
-
-### Storage and local installation
-
-Learning sessions, files, indexes, notebooks and learning memory remain
-DeepTutor-owned business data. Development uses the selected Host's
-`userData/workspace`; continue it with official `nimi-app dev --list-registrations`
-and an explicit `--resume` selection. It is registration-specific storage, not
-a Nimi-account authorization partition. Do not discover or merge sibling
-workspaces. Native exec isolation is APPLICATION-level, not an OS sandbox.
-
-The local package uses the upstream logo with four transparent pixels added
-above and below to meet the square-icon requirement; it is not new branding.
-Publisher-side ad-hoc sealing supplies no Developer ID or notarization. Formal
-`pack --production` must observe the actual native trust and execution facts.
-The production Host explicitly uses
-`~/Library/Application Support/org.nimiplatform.deeptutor` as its profile,
-with business data in `workspace/`. Development keeps Desktop's separate
-registration directory. No development data is copied or migrated. No Catalog
-or release workflow is involved.
-
-**Local installation acceptance: PASS, 2026-09-16.** The final archive is
-`dist/nimi-app/org.nimiplatform.deeptutor-1.6.8-macos-aarch64.nimiapp`
-(1,524,852,303 bytes), SHA256
-`748d4734c2e5a5a3cb7b0e2a5410a2d5e797abc98b6b91f3108b7443af5de32f`.
-Its observed posture is `production-unsigned`, current-user execution, no
-Developer ID and no notarization. This verifies the current macOS D2
-source-local-development carrier only, not a fixed-service topology or public
-distribution. Desktop Stop released the owned Host/Python processes and ports;
-the next formal launch reopened the same Chinese notebook and source chat.
-The actual installed AI response and generated notebook summary were verified
-on the preceding candidate, whose AI consumer code is unchanged by the final
-cache fix; the final candidate reused that saved result and read configuration
-without repeating inference.
-
-Failure history is retained: candidate `10a28ac0…` installed but its Next child
-failed to resolve `@swc/helpers` after symlink flattening. Candidate `026f0031…`
-fixed startup and passed real AI/save, but two image-cache files changed the
-sealed payload and the next launch correctly failed provenance validation.
-Both old archives and sidecars remain under `.nimi/local/install-candidates/`.
-The final candidate preserves the dependency layout and avoids those writes;
-Runtime integrity enforcement was not weakened.
-
-The Nimi production build disables Next image/ISR disk-cache writes into its
-immutable resources while retaining image optimization and memory caching.
-The final component check fetched the page and both optimized logo images:
-HTTP 200, 8,250 tree entries unchanged, and strict code-signature verification
-passed before and after. Next's pnpm links and Python framework links are
-preserved inside the payload. Startup failures are recorded, with bounded
-child stderr, in `workspace/logs/startup-error.log` under the App-owned profile.
-
-### Local source audit (2026-09-16)
-
-The pre-commit integration audit fixed two lifecycle defects: Host cleanup now
-recognizes children that already exited by signal, and explicit new/regenerated
-turns on a surviving WebSocket capture the current Nimi generation. Existing
-tasks retain their old scope; reconnect does not replay them.
-
-Current-source checks passed: six Node tests (including real OS child shutdown
-and authenticated Python persistence), 40 Python Nimi boundary tests, Host
-TypeScript and Electron compilation, frontend TypeScript, App Tools check and
-sync dry-run, 18 WebSocket protocol/runtime regressions and three frontend
-connection tests. Earlier
-representative business and installed-carrier results above remain historical
-evidence. The archive with SHA256 `748d4734…` predates these two audit fixes;
-their rebuilt installed-App journeys are **NOT-VERIFIED**. This source commit
-does not replace the installed package or publish a release.
-
-Local tarballs under `.nimi/local/packages/` are required by the workspace
-overrides and lockfile. They are intentionally excluded from Git, as are App
-data, the Python environment and build archives. A fresh clone needs the same
-manager-delivered package combination before installation; public CI/release
-portability is not claimed. Build-generated `web/next-env.d.ts` and the copied
-PDF.js QCMS license change are excluded from the adaptation commit.
-
-### Additional upstream changes retained for separate review
-
-The integration session also accumulated the changes below. They are retained
-without automatic rollback, but are **not additional integration completion
-conditions** and do not imply a general DeepTutor quality release:
-
-- RAG caption-adjacent context and Book full-source/layout transfer; section and
-  callout evidence handling. PDF layout expansion is bounded to two retrieved
-  table pages and 16,000 characters per page, with explicit omissions. The
-  original regenerated Book chapter still had factual contradictions; its
-  `ready` state is not content acceptance. No more generation is being pursued.
-- Research outline persistence, activity/recovery presentation and failure
-  propagation; Mastery current-question feedback, unposed-question checks and
-  saved-mode hydration.
-- Reading-to-notebook endpoint correction, Book estimate endpoint and reopened
-  draft settings. Their observed outcomes are distinct from the Nimi carrier.
-- Additional course, reading and learning-memory exercise data. L2 facts and
-  manual edits persisted; an over-inferred L3 batch was undone. Notebook-memory
-  cancellation retained completed edits and discarded unfinished output.
-
-Book facts/model hallucinations, teaching strategy, optional Manim/LaTeX,
-OCR/model parsing, image embeddings, reranking, generative media and external
-AI harnesses are outside this representative acceptance. Unrun paths remain
-**NOT-VERIFIED**; none is silently removed or replaced by private inference.
 
 ## ✨ Key Features
 
