@@ -72,6 +72,11 @@ function staticPublicAssetsPlugin({ release, version }) {
 
   return {
     name: 'deeptutor-web-public-assets',
+    generateBundle() {
+      for (const fileName of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(path.join(repoRoot, fileName)) });
+      }
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         if (!req.url || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
@@ -144,7 +149,8 @@ tailwindScopedPostcssPlugin.postcss = true;
 
 export default defineConfig(({ command, mode }) => {
   const release = mode === 'web-release';
-  if (!release) {
+  const localWeb = process.env.NIMI_WEB_LOCAL_DEV === '1';
+  if (!release && !localWeb) {
     const localWebEnv = path.join(repoRoot, '.env.web.local');
     if (existsSync(localWebEnv)) process.loadEnvFile(localWebEnv);
   }
@@ -166,6 +172,7 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     root: spaRoot,
+    envDir: localWeb ? false : undefined,
     publicDir: false,
     base: '/',
     css: {

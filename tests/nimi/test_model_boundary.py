@@ -279,9 +279,16 @@ def test_worker_refuses_provider_overrides_before_any_network_request():
         EmbeddingClient(EmbeddingConfig(model="other", api_key=""))
 
 
-def test_workspace_indexing_does_not_forward_stale_provider_profiles():
+def test_workspace_indexing_does_not_forward_stale_provider_profiles(tmp_path, monkeypatch):
+    import yaml
     from fastapi import HTTPException
 
+    from deeptutor.services.config import loader
+    from deeptutor.services.setup.init import DEFAULT_MAIN_SETTINGS
+
+    # Direct router imports bypass the API startup that normally seeds main.yaml.
+    (tmp_path / "main.yaml").write_text(yaml.safe_dump(DEFAULT_MAIN_SETTINGS), encoding="utf-8")
+    monkeypatch.setattr(loader, "get_runtime_settings_dir", lambda _: tmp_path)
     from deeptutor.api.routers.knowledge import _resolve_embedding_form
 
     previous = {"profile_id": "previous", "model_id": "previous"}
