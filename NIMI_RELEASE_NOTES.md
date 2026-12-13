@@ -1,5 +1,6 @@
 # 1.6.23 — Study sessions across desktop and Web
 
+- Continue a lesson with a different writing model. The new model can use earlier questions and answers in the same conversation.
 - Choose models and read-aloud voices in Nimi Center. You can still choose different speakers for audio overviews.
 - Keep an unsent question while the browser is disconnected and send it after reconnecting to your PC workspace.
 - Includes the DeepTutor 1.7.6 update.
