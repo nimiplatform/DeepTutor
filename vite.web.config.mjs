@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
@@ -14,16 +14,15 @@ const webRequire = createRequire(path.join(webRoot, 'package.json'));
 const PUBLIC_STATIC_DIRS = ['brand', 'icons', 'provider-icons', 'images'];
 const EXECUTABLE_EXT = /\.(?:[cm]?js|css|wasm)$/iu;
 
-function copyFilteredDir(srcDir, destDir) {
+function emitDirectory(bundle, srcDir, prefix, includeCode) {
   if (!existsSync(srcDir)) return;
-  mkdirSync(destDir, { recursive: true });
   for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
     const srcPath = path.join(srcDir, entry.name);
-    const destPath = path.join(destDir, entry.name);
+    const fileName = path.posix.join(prefix, entry.name);
     if (entry.isDirectory()) {
-      copyFilteredDir(srcPath, destPath);
-    } else if (entry.isFile() && !EXECUTABLE_EXT.test(entry.name)) {
-      cpSync(srcPath, destPath);
+      emitDirectory(bundle, srcPath, fileName, includeCode);
+    } else if (entry.isFile() && (includeCode || !EXECUTABLE_EXT.test(entry.name))) {
+      bundle.emitFile({ type: 'asset', fileName, source: readFileSync(srcPath) });
     }
   }
 }
@@ -54,9 +53,8 @@ function compactEnglishLocalePlugin() {
   };
 }
 
-function staticPublicAssetsPlugin({ release, version }) {
+export function staticPublicAssetsPlugin({ release, version, publicRoot = path.join(webRoot, 'public') }) {
   const pdfjsPrefix = release ? `_releases/${version}/pdfjs` : 'pdfjs';
-  const publicRoot = path.join(webRoot, 'public');
 
   const mimeFor = (filePath) => {
     const ext = path.extname(filePath).toLowerCase();
@@ -76,6 +74,13 @@ function staticPublicAssetsPlugin({ release, version }) {
       for (const fileName of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
         this.emitFile({ type: 'asset', fileName, source: readFileSync(path.join(repoRoot, fileName)) });
       }
+      // App Tools archives the output in writeBundle. Emit all assets before that hook.
+      for (const dir of PUBLIC_STATIC_DIRS) {
+        emitDirectory(this, path.join(publicRoot, dir), dir, false);
+      }
+      for (const dir of ['wasm', 'cmaps']) {
+        emitDirectory(this, path.join(publicRoot, 'pdfjs', dir), `${pdfjsPrefix}/${dir}`, true);
+      }
     },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
@@ -91,20 +96,6 @@ function staticPublicAssetsPlugin({ release, version }) {
         res.setHeader('Content-Type', mimeFor(candidate));
         res.end(readFileSync(candidate));
       });
-    },
-    writeBundle(options) {
-      if (!options.dir) return;
-      for (const dirName of PUBLIC_STATIC_DIRS) {
-        copyFilteredDir(path.join(publicRoot, dirName), path.join(options.dir, dirName));
-      }
-      for (const pdfDir of ['wasm', 'cmaps']) {
-        const srcPdf = path.join(publicRoot, 'pdfjs', pdfDir);
-        if (existsSync(srcPdf)) {
-          const destPdf = path.join(options.dir, pdfjsPrefix, pdfDir);
-          mkdirSync(destPdf, { recursive: true });
-          cpSync(srcPdf, destPdf, { recursive: true });
-        }
-      }
     },
   };
 }
