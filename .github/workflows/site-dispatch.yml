@@ -80,6 +80,7 @@ jobs:
   dispatch-release:
     name: Dispatch release deploy to private site repo
     if: >-
+      github.repository == 'HKUDS/DeepTutor' &&
       github.event_name == 'release' &&
       github.event.release.draft == false &&
       github.event.release.prerelease == false

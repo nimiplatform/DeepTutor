@@ -51,7 +51,7 @@ def _run_validator(publication: str, tag: str, tmp_path: Path) -> subprocess.Com
 
 
 @pytest.mark.parametrize("publication", RELEASE_WORKFLOWS)
-def test_non_version_release_tags_skip_publication(publication: str) -> None:
+def test_only_upstream_version_tags_reach_publication(publication: str) -> None:
     document, publish_job_name = _workflow(publication)
     validator = document["jobs"]["validate-release-tag"]
 
@@ -60,8 +60,16 @@ def test_non_version_release_tags_skip_publication(publication: str) -> None:
         if publication == "pypi"
         else "github.event.release.tag_name"
     )
-    assert validator["if"] == f"startsWith({tag_expression}, 'v')"
+    assert validator["if"] == (
+        f"github.repository == 'HKUDS/DeepTutor' && startsWith({tag_expression}, 'v')"
+    )
     assert document["jobs"][publish_job_name]["needs"] == "validate-release-tag"
+
+
+def test_site_deployment_only_for_upstream_releases() -> None:
+    path = REPOSITORY_ROOT / ".github" / "workflows" / "site-dispatch.yml"
+    dispatch = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["dispatch-release"]
+    assert dispatch["if"].startswith("github.repository == 'HKUDS/DeepTutor' && ")
 
 
 @pytest.mark.parametrize(

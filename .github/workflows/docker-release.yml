@@ -21,7 +21,7 @@ permissions:
 jobs:
   validate-release-tag:
     name: Validate release tag
-    if: startsWith(github.event.release.tag_name, 'v')
+    if: github.repository == 'HKUDS/DeepTutor' && startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     outputs:
       image_tag: ${{ steps.validate.outputs.image_tag }}

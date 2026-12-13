@@ -43,7 +43,7 @@ concurrency:
 jobs:
   validate-release-tag:
     name: Validate release tag
-    if: startsWith(inputs.tag || github.event.release.tag_name, 'v')
+    if: github.repository == 'HKUDS/DeepTutor' && startsWith(inputs.tag || github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     steps:
       - name: Require a package version tag

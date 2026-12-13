@@ -1,3 +1,9 @@
+# 1.6.23 — Study sessions across desktop and Web
+
+- Choose models and read-aloud voices in Nimi Center. You can still choose different speakers for audio overviews.
+- Keep an unsent question while the browser is disconnected and send it after reconnecting to your PC workspace.
+- Includes the DeepTutor 1.7.6 update.
+
 # 1.6.22 — Frozen Python namespace-package fix, pure-main slimming & Deflate packaging
 
 - Fixes frozen PyInstaller builds (`scripts/deeptutor-backend.spec`) to enumerate PEP 420 namespace packages under `deeptutor/` (including `deeptutor/agents/research/request_config.py`) that `collect_submodules("deeptutor")` previously skipped, and adds an isolated `/health/ready` frozen-backend smoke gate during production packaging.

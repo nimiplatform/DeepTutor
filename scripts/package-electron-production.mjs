@@ -157,7 +157,13 @@ try {
     tmpdir: packagerTempRoot,
     overwrite: false,
     asar: { unpack: '*.{node,dylib,dll}' },
-    extraResource: [backendResources, webResources, ...(MACOS_BUILD ? [path.join(stagingRoot, 'nimi-native')] : [])],
+    extraResource: [
+      backendResources,
+      webResources,
+      path.join(appRoot, 'THIRD_PARTY_NOTICES.md'),
+      path.join(appRoot, 'web', 'app', 'fonts', 'OFL.txt'),
+      ...(MACOS_BUILD ? [path.join(stagingRoot, 'nimi-native')] : []),
+    ],
     afterCopyExtraResources: [async ({ buildPath }) => {
       const resourcesPath = MACOS_BUILD
         ? path.join(buildPath, `${APP_EXECUTABLE_NAME}.app`, 'Contents', 'Resources')
