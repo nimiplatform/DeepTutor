@@ -45,10 +45,15 @@ test('embedding stop reaches the in-flight synchronous call signal', async () =>
 test('business text uses installed SDK formal SYNC and opaque pipe replay is reversible', async () => {
   const { host, child } = pair(); const owner = new DeepTutorBusinessAI(); owner.attach(host);
   const requests = [];
-  owner.bind({ ai: {
+  let revision = '7';
+  owner.bind({ aiConfig: { async get(input) {
+    assert.deepEqual(input, { slotId: 'main' });
+    return { revision };
+  } }, ai: {
     text: { streamTurn: async () => { throw new Error('The synchronous business step must not open a Runtime stream'); } },
     scenario: { execute: async (spec, options) => {
       requests.push(spec); assert.equal(spec.type, 'text-generate'); assert.ok(options.signal);
+      assert.deepEqual(options.selection, { slotId: 'main', expectedRevision: revision });
       return { output: { type: 'text-generate', finishReason: 'stop', items: [
         { type: 'reasoning-continuity', carrier: { kind: 'test.opaque', version: 1, payload: [0, 255] } },
         { type: 'text', text: '  Answer 中文\n' },
@@ -63,12 +68,22 @@ test('business text uses installed SDK formal SYNC and opaque pipe replay is rev
   const first = await request('text-one', [{ role: 'user', content: [{ type: 'text', text: 'Question' }] }]);
   assert.equal(first.kind, 'result'); assert.equal(first.value.text, '  Answer 中文\n');
   assert.equal(first.value.outputItems[0].carrier.payload, 'AP8=');
-  const second = await request('text-two', [
+  assert.equal(first.value.slotRevision, revision);
+  const history = [
     { role: 'user', content: [{ type: 'text', text: 'Question' }] },
-    { role: 'assistant', content: [], turnItems: first.value.outputItems.map(output => ({ type: 'output', output })) },
+    { role: 'assistant', slotRevision: first.value.slotRevision, content: [], turnItems: first.value.outputItems.map(output => ({ type: 'output', output })) },
     { role: 'user', content: [{ type: 'text', text: 'Next' }] },
-  ]);
+  ];
+  const second = await request('text-two', history);
   assert.equal(second.kind, 'result'); assert.equal(requests.length, 2);
   assert.deepEqual(requests[1].messages[1].turnItems[0].output.carrier.payload, [0, 255]);
+  revision = '8';
+  const switched = await request('text-switched', history);
+  assert.equal(switched.kind, 'result');
+  assert.equal(switched.value.slotRevision, '8');
+  assert.deepEqual(requests[2].messages[1].turnItems, [
+    { type: 'output', output: { type: 'text', text: '  Answer 中文\n' } },
+  ]);
+  assert.equal('slotRevision' in requests[2].messages[1], false);
   host.destroy(); child.destroy();
 });

@@ -55,7 +55,7 @@ def test_ordered_tool_outputs_continuity_and_results_survive_replay():
         },
     ]
     state = normalize_provider_response_state(
-        {"nimi_state": {"output_items": outputs, "tools": [tool]}}
+        {"nimi_state": {"output_items": outputs, "tools": [tool], "slot_revision": "7"}}
     )
     state = json.loads(json.dumps(state, ensure_ascii=False))
     request, declarations = model_request(
@@ -65,6 +65,7 @@ def test_ordered_tool_outputs_continuity_and_results_survive_replay():
             {"role": "tool", "tool_call_id": "call-1", "content": "资料原文与出处"},
         ]
     )
+    assert request["messages"][1]["slotRevision"] == "7"
     assert [item["output"] for item in request["messages"][1]["turnItems"]] == outputs
     assert request["messages"][2]["turnItems"][0]["toolResult"] == {
         "toolCallId": "call-1",
@@ -169,6 +170,7 @@ async def test_factory_and_agentic_client_use_the_same_typed_host(monkeypatch):
                 "kind": "result",
                 "value": {
                     "text": "学习回答",
+                    "slotRevision": "7",
                     "finishReason": "stop",
                     "toolCalls": [],
                     "outputItems": [{"type": "text", "text": "学习回答"}],
@@ -184,11 +186,13 @@ async def test_factory_and_agentic_client_use_the_same_typed_host(monkeypatch):
     client = build_openai_client(
         LLMClientConfig(binding="nimi", model="text.generate", api_key=None, base_url=None)
     )
+    assert client._threads_session_id is False
     stream = await client.chat.completions.create(
         model="text.generate", messages=[{"role": "user", "content": "另一题"}], stream=True
     )
     chunks = [chunk async for chunk in stream]
     assert chunks[-1].choices[0].finish_reason == "stop"
+    assert chunks[-1].choices[0].provider_specific_fields["nimi_state"]["slot_revision"] == "7"
     assert chunks[-1].choices[0].provider_specific_fields["nimi_state"]["output_items"] == [
         {"type": "text", "text": "学习回答"}
     ]

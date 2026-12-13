@@ -100,7 +100,14 @@ def normalize_provider_response_state(value: Any) -> dict[str, Any] | None:
     if nimi_state is not None:
         # Preserve Runtime-issued bytes and output order as private App replay
         # state. Invalid state is a storage error, never a reason to drop it.
-        if not isinstance(nimi_state, dict) or set(nimi_state) != {"output_items", "tools"}:
+        if not isinstance(nimi_state, dict) or nimi_state.keys() - {
+            "output_items", "tools", "slot_revision"
+        }:
+            raise ValueError("Invalid Nimi replay state")
+        revision = nimi_state.get("slot_revision")
+        if revision is not None and (not isinstance(revision, str) or not revision.isdigit()):
+            raise ValueError("Invalid Nimi slot revision")
+        if not {"output_items", "tools"} <= nimi_state.keys():
             raise ValueError("Invalid Nimi replay state")
         encoded = json.dumps(nimi_state, ensure_ascii=False, allow_nan=False).encode("utf-8")
         if len(encoded) > 2 * 1024 * 1024:

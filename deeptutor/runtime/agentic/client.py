@@ -156,7 +156,8 @@ def _build_openai_client(
 
         if config.binding != "nimi" or config.model not in {None, "text.generate"}:
             raise LLMConfigError("Use the Nimi button on the side to choose a text model.")
-        return _ProviderOpenAIAdapter(NimiLLMProvider())
+        # DeepTutor owns the conversation. Nimi receives the ordered messages only.
+        return _ProviderOpenAIAdapter(NimiLLMProvider(), threads_session_id=False)
 
     sanitize_invalid_ssl_env()
     if isinstance(config.api_key, list):
@@ -396,7 +397,7 @@ def _build_anthropic_adapter(config: LLMClientConfig, spec: Any) -> Any:
         supports_prompt_caching=spec.supports_prompt_caching,
         binding=spec.name,
     )
-    return _ProviderOpenAIAdapter(anthropic_provider)
+    return _ProviderOpenAIAdapter(anthropic_provider, threads_session_id=False)
 
 
 def _build_codex_adapter(config: LLMClientConfig, spec: Any) -> Any:
@@ -492,9 +493,9 @@ def _build_native_provider_adapter(
 class _ProviderOpenAIAdapter:
     """OpenAI chat-completions facade backed by a native provider."""
 
-    def __init__(self, provider: Any):
+    def __init__(self, provider: Any, *, threads_session_id: bool = True):
         self._provider = provider
-        self._threads_session_id = provider.__class__.__name__ != "AnthropicProvider"
+        self._threads_session_id = threads_session_id
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create_completion))
 
     async def close(self) -> None:

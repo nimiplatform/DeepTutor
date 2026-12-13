@@ -93,14 +93,24 @@ export class DeepTutorBusinessAI {
       this.active.set(id, controller);
       if (frame.operation === 'text.step') {
         const input = frame.input as NimiGenerateTextRequest;
-        // The pipe uses JSON bytes; the public model binding uses Uint8Array.
-        const messages = input.messages.map((message) => ({ ...message,
-          ...(message.turnItems ? { turnItems: message.turnItems.map((item) =>
-            item.type === 'output' && item.output.type === 'reasoning-continuity'
-              ? { ...item, output: { ...item.output, carrier: { ...item.output.carrier,
-                payload: continuityBytes(item.output.carrier.payload) } } } : item) } : {}),
-        }));
-        const model = createNimiLocalAppTextModel(services.ai, { executionMode: 'sync', slotId: 'main' });
+        const slotId = 'main';
+        const { revision } = await services.aiConfig.get({ slotId });
+        guard();
+        // Keep previous answers and tool calls after a model change. Only the
+        // original slot revision can resume its opaque continuation.
+        const messages = input.messages.map((message) => {
+          const { slotRevision, ...step } = message as typeof message & { slotRevision?: string };
+          if (!step.turnItems) return step;
+          const turnItems = step.turnItems.filter(item =>
+            item.type !== 'output' || item.output.type !== 'reasoning-continuity' || slotRevision === revision,
+          ).map(item => item.type === 'output' && item.output.type === 'reasoning-continuity'
+            ? { ...item, output: { ...item.output, carrier: { ...item.output.carrier,
+              payload: continuityBytes(item.output.carrier.payload) } } } : item);
+          return { ...step, turnItems };
+        });
+        const model = createNimiLocalAppTextModel(services.ai, {
+          executionMode: 'sync', selection: { slotId, expectedRevision: revision },
+        });
         const stream = await model.streamText!({ ...input, messages, signal: controller.signal });
         async function* observe() {
           for await (const event of stream) {
@@ -117,7 +127,7 @@ export class DeepTutorBusinessAI {
           || (result.finishReason === 'length' && result.toolCalls?.length)) {
           throw new Error(`DEEPTUTOR_MODEL_INCOMPLETE: ${result.finishReason}`);
         }
-        emit('result', { text: result.text, finishReason: result.finishReason,
+        emit('result', { slotRevision: revision, text: result.text, finishReason: result.finishReason,
           outputItems: result.outputItems, toolCalls: result.toolCalls ?? [] });
       } else if (frame.operation === 'embedding.batch') {
         const input = frame.input as { inputs?: unknown; purpose?: 'retrieval-document' | 'retrieval-query' };

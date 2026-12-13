@@ -67,6 +67,7 @@ def model_request(messages, tools=None, tool_choice=None, response_format=None, 
                     {
                         "role": "assistant",
                         "content": [],
+                        "slotRevision": (state or {}).get("slot_revision"),
                         "turnItems": [{"type": "output", "output": item} for item in outputs],
                     }
                 )
@@ -249,6 +250,7 @@ class NimiLLMProvider(LLMProvider):
                             "nimi_state": {
                                 "output_items": [_pipe_output(item, decode=True) for item in result["outputItems"]],
                                 "tools": replay_tools,
+                                "slot_revision": result.get("slotRevision"),
                             }
                         },
                     )
