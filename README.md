@@ -20,17 +20,21 @@ Development data belongs to the selected registration. Keep its `userData/worksp
 
 ## Development checks
 
+Run `pnpm run check:nimi` from the repository root before pushing to `nimi`. It checks the release configuration, Electron types, Node and Python integration tests, Web contracts, Web types and Node tests. It does not package the app. Both Node suites run one test file at a time. For a narrower change, use the individual commands below.
+
+The **DeepTutor for Nimi** workflow runs this check on one Linux runner for changes to `nimi`. Run **Upstream compatibility tests** manually for the standalone cross-platform matrix. Release tags run the managed Desktop or Web workflow, including native target checks for Desktop.
+
 ```sh
 pnpm exec nimi-app check --production
 pnpm exec nimi-app check --storefront --production
 pnpm --dir web run typecheck
 pnpm exec tsc -p tsconfig.electron.json --noEmit
-pnpm run build:renderer
-pnpm run build:web:release
 pnpm run test:app
 pnpm --dir web run test:unit
 node scripts/nimi-python.mjs -m pytest tests deeptutor/learning/tests -m "not integration and not redis_integration"
 ```
+
+For local renderer development, `pnpm run build:renderer` builds the Next.js interface. The hosted release job sets its version and archive path before running `pnpm run build:web:release`.
 
 For Redis tests, use a disposable service and pass its URL through `DEEPTUTOR_TEST_REDIS_URL`. Live model integration tests require separate configuration. Test knowledge-base creation, search after reindexing and a reconnect with the same development registration before making an installed-app acceptance claim.
 

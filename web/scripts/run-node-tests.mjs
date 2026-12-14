@@ -54,5 +54,6 @@ run(process.execPath, [
   "--tsconfig",
   "tsconfig.json",
   "--test",
+  "--test-concurrency=1",
   ...testFiles,
 ]);

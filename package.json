@@ -1,6 +1,6 @@
 {
   "name": "nimiapp-deeptutor",
-  "version": "1.6.23",
+  "version": "1.6.24",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -12,7 +12,8 @@
   },
   "scripts": {
     "dev:renderer": "node scripts/nimi-renderer.mjs",
-    "test:app": "node scripts/prepare-nimi-python.mjs && node --test tests/nimi/*.test.mjs && node scripts/nimi-python.mjs -m pytest tests/nimi tests/services/rag/test_llamaindex_pipeline_stall.py tests/services/workspace/test_content_workspace.py -q && pnpm --dir web run contracts:check && pnpm --dir web run test:node",
+    "check:nimi": "nimi-app check --production && tsc -p tsconfig.electron.json --noEmit && pnpm run test:app",
+    "test:app": "node scripts/prepare-nimi-python.mjs && node --test --test-concurrency=1 tests/nimi/*.test.mjs && node scripts/nimi-python.mjs -m pytest tests/nimi tests/services/rag/test_llamaindex_pipeline_stall.py tests/services/workspace/test_content_workspace.py -q && pnpm --dir web run contracts:check && pnpm --dir web run test:node",
     "postinstall": "install-electron --no",
     "setup:python": "node scripts/setup-nimi-python.mjs",
     "build:renderer": "node scripts/build-nimi-renderer.mjs",

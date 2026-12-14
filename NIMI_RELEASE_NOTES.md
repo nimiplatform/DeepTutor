@@ -1,4 +1,4 @@
-# 1.6.23 — Study sessions across desktop and Web
+# 1.6.24 — Study sessions across desktop and Web
 
 - Continue a lesson with a different writing model. The new model can use earlier questions and answers in the same conversation.
 - Choose models and read-aloud voices in Nimi Center. You can still choose different speakers for audio overviews.
