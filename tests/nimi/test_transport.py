@@ -124,3 +124,23 @@ async def test_typed_failure_preserves_partial_evidence_without_rendering_intern
     assert "DeepTutor sent a model request" in str(error.value)
     assert "actionHint" not in str(error.value)
     assert error.value.details["actionHint"] == "internal"
+
+
+@pytest.mark.asyncio
+async def test_media_voices_operation_is_admitted_by_host_transport(channel):
+    transport, host, reader = channel
+    task = asyncio.create_task(transport.request("media.voices", {}))
+    request = await receive(reader)
+    assert request["operation"] == "media.voices"
+    send(
+        host,
+        {
+            "v": 1,
+            "kind": "result",
+            "id": request["id"],
+            "generation": 1,
+            "value": {"selected": {"type": "preset", "id": "A"}, "selection": {"expectedRevision": "1"}, "voices": ["A", "B"]},
+        },
+    )
+    result = await task
+    assert result["voices"] == ["A", "B"]

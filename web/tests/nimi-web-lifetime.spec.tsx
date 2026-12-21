@@ -159,13 +159,15 @@ it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceS
   expect(container.querySelector('.dt-offline')).toBeNull();
   expect(businessShellMounts).toHaveBeenCalledTimes(mounted);
 
-  // A revoked Web view cannot be retained just because the account is still signed in.
+  // A revoked Web view cannot be retained just because the account is still signed in,
+  // and surfaces distinct PC-not-started / reconnect guidance instead of sign-in copy.
   await act(async () => {
     fakeShell.scope = null;
     fakeShell.snapshot = { ...fakeShell.snapshot, runtime: { status: 'disconnected' }, webView: null };
     fakeShell.emit('nimi:state-change');
   });
   expect(queryByTestId('business-shell')).toBeNull();
+  expect(container.querySelector('.dt-web-status')?.textContent).toMatch(/Start DeepTutor on your primary PC|主电脑上启动 DeepTutor/);
 
   // Sign-out must reset viewKey, unmount BusinessShell, unbind storage, and clear retainedDraftOwner.
   await act(async () => {
@@ -178,6 +180,7 @@ it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceS
     fakeShell.emit('nimi:state-change');
   });
   await waitFor(() => expect(queryByTestId('business-shell')).toBeNull());
+  expect(container.querySelector('.dt-web-status')?.textContent).toMatch(/Sign in and connect|请先登录并连接/);
   expect(() => webWorkspace.workspaceStorageKey('drafts')).toThrow(
     'DeepTutor browser workspace is not bound',
   );

@@ -39,12 +39,18 @@ let businessAI: DeepTutorBusinessAI | undefined;
 let bridge: ReturnType<typeof registerNimiElectronAppBridge> | undefined;
 let tunnelForwarder: TunnelAuthForwarder | undefined;
 let tunnelProxy: NimiElectronLocalAppTunnelProxy | undefined;
+let pendingTunnelStop: Promise<void> | undefined;
 let sessionGeneration = 0;
 let sessionReady = false;
 let shuttingDown = false;
 let quitting = false;
 
 async function startTunnelForActiveSession(generation: number): Promise<void> {
+  if (shuttingDown || quitting || generation !== sessionGeneration || !bridge || !backend.ready) return;
+
+  if (pendingTunnelStop) {
+    await pendingTunnelStop.catch(() => undefined);
+  }
   if (shuttingDown || quitting || generation !== sessionGeneration || !bridge || !backend.ready) return;
 
   const previousProxy = tunnelProxy;
@@ -98,10 +104,15 @@ async function stopTunnel(): Promise<void> {
   tunnelProxy = undefined;
   const closingForwarder = tunnelForwarder;
   tunnelForwarder = undefined;
-  await Promise.allSettled([
+  const previousStop = pendingTunnelStop;
+  const stopPromise = Promise.allSettled([
+    previousStop,
     closingProxy?.close(),
     closingForwarder?.close(),
-  ]);
+  ]).then(() => undefined);
+  pendingTunnelStop = stopPromise;
+  await stopPromise;
+  if (pendingTunnelStop === stopPromise) pendingTunnelStop = undefined;
 }
 
 app.setName("DeepTutor");

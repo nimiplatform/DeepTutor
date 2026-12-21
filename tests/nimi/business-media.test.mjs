@@ -9,12 +9,30 @@ test('media uses only four closed public Jobs with Wave D1 slot selections and p
   const services = {
     aiConfig: {
       get: async ({ slotId }) => {
-        assert.equal(slotId, 'speech');
-        return { revision: '3', effectiveSelections: [
-          { capabilityContract: 'audio.synthesize', state: 'ready', resource: { oneofKind: 'cloud' } },
-        ], config: { capabilities: [
-          { capabilityContract: 'audio.synthesize', defaults: { voiceRef: { type: 'voice-asset', id: 'current' } } },
-        ] } };
+        if (slotId === 'speech') {
+          return {
+            revision: '3',
+            effectiveSelections: [
+              { capabilityContract: 'audio.synthesize', state: 'ready', resource: { oneofKind: 'cloud' } },
+            ],
+            config: {
+              capabilities: [
+                { capabilityContract: 'audio.synthesize', defaults: { voiceId: 'current' } },
+              ],
+            },
+          };
+        }
+        assert.equal(slotId, 'image');
+        return {
+          revision: '3',
+          effectiveSelections: [
+            {
+              capabilityContract: 'image.generate',
+              state: 'ready',
+              resource: { oneofKind: 'cloud', cloud: { target: { target: { wireDialect: 'openai.images' } } } },
+            },
+          ],
+        };
       },
       listOptions: async () => ({ kind: 'preset-voices', options: [{ voiceId: 'selected-preset', name: 'Selected' }] }),
     },
@@ -43,7 +61,7 @@ test('media uses only four closed public Jobs with Wave D1 slot selections and p
   assert.deepEqual(calls[2].options.selection, { slotId: 'video' });
   assert.deepEqual(calls.map(c => c.options.clientSubmissionId), ['speech', 'image', 'video']);
   await media.request('media.submit', { requestId: 'current-voice', type: 'speech-synthesize', parameters: { text: 'hello', voice: '', format: '' } }, services, () => {});
-  assert.deepEqual(calls[3].spec.voiceRef, { type: 'voice-asset', id: 'current' });
+  assert.deepEqual(calls[3].spec.voiceRef, { type: 'preset', id: 'current' });
   assert.deepEqual((await media.request('media.voices', {}, services, () => {})).selected, calls[3].spec.voiceRef);
   await assert.rejects(media.request('media.submit', { requestId: 'missing-voice', type: 'speech-synthesize', parameters: { text: 'hello', voice: 'wrong', format: '' } }, services, () => {}), /Choose a speaker voice/);
   assert.equal(calls.length, 4);
@@ -65,7 +83,7 @@ test('an audio overview pins both roles to one speech revision and local loadout
         return {
           revision,
           config: { capabilities: [
-            { capabilityContract: 'audio.synthesize', defaults: { voiceRef: { type: 'preset', id: voice } } },
+            { capabilityContract: 'audio.synthesize', defaults: { voiceId: voice } },
           ] },
           effectiveSelections: [{
             capabilityContract: 'audio.synthesize', state: 'ready',
@@ -209,4 +227,378 @@ test('completed artifact bytes round-trip in bounded chunks, and invalidation re
   media.clear();
   await assert.rejects(media.request('media.audio.chunk', { id, offset: 0, bytes: 'YQ==' }, services, () => {}), /Invalid/);
   await assert.rejects(media.request('media.artifact', { jobId: 'job', artifactId: 'foreign', offset: 0 }, services, () => {}), /not a completed/);
+});
+
+test('speech preserves explicit voice, rejects unsupported voice/format, and prompts clearly when speech or default voice is unconfigured', async () => {
+  const media = new DeepTutorBusinessMedia();
+  const submitted = [];
+  let speechSnapshot;
+  let presetOptions = [{ voiceId: 'vivian', name: 'Vivian' }, { voiceId: 'serena', name: 'Serena' }];
+  const services = {
+    aiConfig: {
+      get: async ({ slotId }) => {
+        assert.equal(slotId, 'speech');
+        return speechSnapshot;
+      },
+      listOptions: async ({ kind, slotId }) => {
+        assert.equal(kind, 'preset-voices');
+        assert.equal(slotId, 'speech');
+        return { kind: 'preset-voices', options: presetOptions };
+      },
+    },
+    ai: {
+      scenarioJobs: {
+        submit: async (spec, options) => {
+          submitted.push({ spec, options });
+          return { job: { jobId: `job-${submitted.length}`, scenarioType: spec.type, status: 'submitted', artifacts: [] } };
+        },
+      },
+    },
+  };
+
+  // 1. Unconfigured speech slot fails closed with actionable Nimi Center prompt.
+  speechSnapshot = { revision: '0', effectiveSelections: [], config: null };
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'unconfigured', type: 'speech-synthesize', parameters: { text: 'Hello', voice: '', format: '' } }, services, () => {}),
+    (err) => /Choose an available speech model in Nimi Center/.test(err.message) && err.reasonCode === 'AI_INPUT_INVALID',
+  );
+  assert.equal(submitted.length, 0);
+
+  // 2. Explicit user-selected voice is preserved even when defaults.voiceId is set to another voice (Struct form).
+  speechSnapshot = {
+    revision: '6',
+    effectiveSelections: [{
+      capabilityContract: 'audio.synthesize',
+      state: 'ready',
+      resource: { oneofKind: 'local', local: { loadoutRef: 'qwen3-tts' } },
+      capabilityProfile: {
+        wireDialect: 'audiocpp.tts',
+        inputRoles: [],
+        silentIgnoreFields: [],
+        detail: {
+          oneofKind: 'speech',
+          speech: {
+            supportedAudioFormats: ['wav'],
+            supportedLanguages: ['en', 'zh'],
+            supportsNativeStreaming: false,
+            supportsLanguageSelection: true,
+            supportsTimestamps: false,
+            supportsDiarization: false,
+            supportsVoiceCloning: false,
+            supportedVoiceRefKinds: ['preset'],
+            supportsSemitoneShift: false,
+            supportsRange: false,
+          },
+        },
+      },
+    }],
+    config: {
+      capabilities: [{
+        capabilityContract: 'audio.synthesize',
+        defaults: { fields: { voiceId: { kind: { oneofKind: 'stringValue', stringValue: 'vivian' } } } },
+      }],
+    },
+  };
+  await media.request('media.submit', { requestId: 'explicit-voice', type: 'speech-synthesize', parameters: { text: 'Hello', voice: 'serena', format: 'wav' } }, services, () => {});
+  assert.deepEqual(submitted[0].spec.voiceRef, { type: 'preset', id: 'serena' });
+
+  // 3. Unsupported audio format fails closed clearly.
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'bad-format', type: 'speech-synthesize', parameters: { text: 'Hello', voice: 'serena', format: 'mp3' } }, services, () => {}),
+    (err) => /does not support audio format "mp3"/.test(err.message) && err.reasonCode === 'AI_MEDIA_OPTION_UNSUPPORTED',
+  );
+
+  // 4. Unsupported explicit voice fails closed clearly without silent fallback.
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'unsupported-voice', type: 'speech-synthesize', parameters: { text: 'Hello', voice: 'ghost-voice', format: 'wav' } }, services, () => {}),
+    (err) => /Choose a speaker voice supported by the current speech model/.test(err.message) && err.reasonCode === 'AI_MEDIA_OPTION_UNSUPPORTED',
+  );
+
+  // 5. No default voice configured on a preset-voice model fails closed (never silently picks options[0] or sends null).
+  speechSnapshot = { ...speechSnapshot, config: { capabilities: [{ capabilityContract: 'audio.synthesize', defaults: {} }] } };
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'missing-default-voice', type: 'speech-synthesize', parameters: { text: 'Hello', voice: '', format: 'wav' } }, services, () => {}),
+    (err) => /Choose a default speaker voice/.test(err.message) && err.reasonCode === 'AI_INPUT_INVALID',
+  );
+  assert.equal(submitted.length, 1);
+
+  // 6. Reference-voice-only speech model rejects both default and preset voices with clear feedback.
+  speechSnapshot = {
+    revision: '7',
+    effectiveSelections: [{
+      capabilityContract: 'audio.synthesize',
+      state: 'ready',
+      resource: { oneofKind: 'local', local: { loadoutRef: 'qwen3-clone' } },
+      capabilityProfile: {
+        wireDialect: 'audiocpp.tts',
+        inputRoles: [],
+        silentIgnoreFields: [],
+        detail: {
+          oneofKind: 'speech',
+          speech: {
+            supportedAudioFormats: ['wav'],
+            supportedLanguages: [],
+            supportsNativeStreaming: false,
+            supportsLanguageSelection: false,
+            supportsTimestamps: false,
+            supportsDiarization: false,
+            supportsVoiceCloning: true,
+            supportedVoiceRefKinds: ['provider_voice_ref'],
+            supportsSemitoneShift: false,
+            supportsRange: false,
+          },
+        },
+      },
+    }],
+    config: null,
+  };
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'clone-only-default', type: 'speech-synthesize', parameters: { text: 'Hello', voice: '', format: '' } }, services, () => {}),
+    (err) => /requires a reference voice/.test(err.message) && err.reasonCode === 'AI_MEDIA_OPTION_UNSUPPORTED',
+  );
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'clone-only-preset', type: 'speech-synthesize', parameters: { text: 'Hello', voice: 'vivian', format: '' } }, services, () => {}),
+    (err) => /does not support preset voices/.test(err.message) && err.reasonCode === 'AI_MEDIA_OPTION_UNSUPPORTED',
+  );
+
+  // 7. Single-voice model with no preset voices allows SDK direct-call voiceRef: null.
+  presetOptions = [];
+  speechSnapshot = {
+    revision: '8',
+    effectiveSelections: [{
+      capabilityContract: 'audio.synthesize',
+      state: 'ready',
+      resource: { oneofKind: 'local', local: { loadoutRef: 'piper-single' } },
+      capabilityProfile: {
+        wireDialect: 'audiocpp.tts',
+        inputRoles: [],
+        silentIgnoreFields: [],
+        detail: {
+          oneofKind: 'speech',
+          speech: {
+            supportedAudioFormats: ['wav'],
+            supportedLanguages: [],
+            supportsNativeStreaming: false,
+            supportsLanguageSelection: false,
+            supportsTimestamps: false,
+            supportsDiarization: false,
+            supportsVoiceCloning: false,
+            supportedVoiceRefKinds: [],
+            supportsSemitoneShift: false,
+            supportsRange: false,
+          },
+        },
+      },
+    }],
+    config: null,
+  };
+  await media.request('media.submit', { requestId: 'single-voice', type: 'speech-synthesize', parameters: { text: 'Hello', voice: '', format: '' } }, services, () => {});
+  assert.equal(submitted.length, 2);
+  assert.equal(submitted[1].spec.voiceRef, null);
+});
+
+test('image generation enforces NimiImageCapabilityProfile without silent drops or model swaps', async () => {
+  const media = new DeepTutorBusinessMedia();
+  const submitted = [];
+  let imageSnapshot;
+  const services = {
+    aiConfig: {
+      get: async ({ slotId }) => {
+        assert.equal(slotId, 'image');
+        return imageSnapshot;
+      },
+    },
+    ai: {
+      scenarioJobs: {
+        submit: async (spec, options) => {
+          submitted.push({ spec, options });
+          return { job: { jobId: `img-${submitted.length}`, scenarioType: spec.type, status: 'submitted', artifacts: [] } };
+        },
+      },
+    },
+  };
+
+  // 1. Unconfigured image slot fails closed.
+  imageSnapshot = { revision: '0', effectiveSelections: [], config: null };
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'img-unconfigured', type: 'image-generate', parameters: { prompt: 'cell diagram', size: '', quality: '', style: '', n: 1 } }, services, () => {}),
+    (err) => /Choose an available image model in Nimi Center/.test(err.message) && err.reasonCode === 'AI_INPUT_INVALID',
+  );
+
+  // 2. Local Stable Diffusion rejects quality, style, invalid WxH, and n > maxN without silently dropping params.
+  imageSnapshot = {
+    revision: '5',
+    effectiveSelections: [{
+      capabilityContract: 'image.generate',
+      state: 'ready',
+      resource: {
+        oneofKind: 'local',
+        local: {
+          loadoutRef: 'sd-local',
+          implementation: { implementationId: 'sdxl', driverId: 'stablediffusion', driverDialect: 'sdcpp.diffusion' },
+        },
+      },
+      capabilityProfile: {
+        wireDialect: 'sdcpp.diffusion',
+        inputRoles: [],
+        silentIgnoreFields: [],
+        detail: {
+          oneofKind: 'image',
+          image: {
+            supportedBackgrounds: [],
+            supportedControlTypes: [],
+            supportedOutputFormats: ['png'],
+            supportedSizes: [],
+            supportedAspectRatios: [],
+            maxN: 2,
+            supportsNegativePrompt: true,
+            supportsSeed: true,
+            supportsStrength: true,
+            supportedScales: [],
+          },
+        },
+      },
+    }],
+  };
+  await media.request('media.submit', { requestId: 'sd-valid', type: 'image-generate', parameters: { prompt: 'wave diagram', size: '1024x1024', quality: '  ', style: '', n: 2 } }, services, () => {});
+  assert.equal(submitted.length, 1);
+  assert.deepEqual(submitted[0].spec, {
+    type: 'image-generate',
+    prompt: 'wave diagram',
+    negativePrompt: '',
+    n: 2,
+    size: '1024x1024',
+    aspectRatio: '',
+    quality: '',
+    style: '',
+  });
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'sd-quality', type: 'image-generate', parameters: { prompt: 'wave', size: '', quality: 'hd', style: '', n: 1 } }, services, () => {}),
+    (err) => /does not support the "quality" option/.test(err.message) && err.reasonCode === 'AI_MEDIA_OPTION_UNSUPPORTED',
+  );
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'sd-style', type: 'image-generate', parameters: { prompt: 'wave', size: '', quality: '', style: 'vivid', n: 1 } }, services, () => {}),
+    (err) => /does not support the "style" option/.test(err.message) && err.reasonCode === 'AI_MEDIA_OPTION_UNSUPPORTED',
+  );
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'sd-bad-size', type: 'image-generate', parameters: { prompt: 'wave', size: '100x100', quality: '', style: '', n: 1 } }, services, () => {}),
+    (err) => /multiples of 8/.test(err.message) && err.reasonCode === 'AI_MEDIA_OPTION_UNSUPPORTED',
+  );
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'sd-max-n', type: 'image-generate', parameters: { prompt: 'wave', size: '', quality: '', style: '', n: 3 } }, services, () => {}),
+    (err) => /supports at most 2 image\(s\)/.test(err.message) && err.reasonCode === 'AI_MEDIA_OPTION_UNSUPPORTED',
+  );
+  assert.equal(submitted.length, 1);
+
+  // 3. Cloud openai.images validates supportedSizes and preserves valid quality/style untouched.
+  imageSnapshot = {
+    revision: '6',
+    effectiveSelections: [{
+      capabilityContract: 'image.generate',
+      state: 'ready',
+      resource: {
+        oneofKind: 'cloud',
+        cloud: { target: { target: { provider: 'openai', modelId: 'dall-e-3', wireDialect: 'openai.images' } } },
+      },
+      capabilityProfile: {
+        wireDialect: 'openai.images',
+        inputRoles: [],
+        silentIgnoreFields: [],
+        detail: {
+          oneofKind: 'image',
+          image: {
+            supportedBackgrounds: [],
+            supportedControlTypes: [],
+            supportedOutputFormats: ['png'],
+            supportedSizes: ['1024x1024', '1792x1024'],
+            supportedAspectRatios: [],
+            maxN: 4,
+            supportsNegativePrompt: false,
+            supportsSeed: false,
+            supportsStrength: false,
+            supportedScales: [],
+          },
+        },
+      },
+    }],
+  };
+  await media.request('media.submit', { requestId: 'oai-valid', type: 'image-generate', parameters: { prompt: 'optics', size: '1024x1024', quality: 'hd', style: 'vivid', n: 1 } }, services, () => {});
+  assert.equal(submitted.length, 2);
+  assert.equal(submitted[1].spec.size, '1024x1024');
+  assert.equal(submitted[1].spec.quality, 'hd');
+  assert.equal(submitted[1].spec.style, 'vivid');
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'oai-bad-size', type: 'image-generate', parameters: { prompt: 'optics', size: '512x512', quality: 'hd', style: 'vivid', n: 1 } }, services, () => {}),
+    (err) => /does not support size "512x512"/.test(err.message) && /1024x1024, 1792x1024/.test(err.message) && err.reasonCode === 'AI_MEDIA_OPTION_UNSUPPORTED',
+  );
+  assert.equal(submitted.length, 2);
+
+  // 4. Cloud dialect without quality/style support (gemini.images) rejects explicit quality/style.
+  imageSnapshot = {
+    revision: '7',
+    effectiveSelections: [{
+      capabilityContract: 'image.generate',
+      state: 'ready',
+      resource: {
+        oneofKind: 'cloud',
+        cloud: { target: { target: { provider: 'google', modelId: 'imagen-3', wireDialect: 'gemini.images' } } },
+      },
+      capabilityProfile: { wireDialect: 'gemini.images', inputRoles: [], silentIgnoreFields: [] },
+    }],
+  };
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'gem-quality', type: 'image-generate', parameters: { prompt: 'optics', size: '', quality: 'high', style: '', n: 1 } }, services, () => {}),
+    (err) => /does not support the "quality" option/.test(err.message) && err.reasonCode === 'AI_MEDIA_OPTION_UNSUPPORTED',
+  );
+  await assert.rejects(
+    media.request('media.submit', { requestId: 'gem-style', type: 'image-generate', parameters: { prompt: 'optics', size: '', quality: '', style: 'natural', n: 1 } }, services, () => {}),
+    (err) => /does not support the "style" option/.test(err.message) && err.reasonCode === 'AI_MEDIA_OPTION_UNSUPPORTED',
+  );
+  assert.equal(submitted.length, 2);
+});
+
+test('media cancel stops active jobs cleanly and guard/clear prevent stale state retention', async () => {
+  const media = new DeepTutorBusinessMedia();
+  const canceled = [];
+  const services = {
+    ai: {
+      scenarioJobs: {
+        cancel: async (jobId, reason) => {
+          canceled.push({ jobId, reason });
+          return {
+            job: {
+              jobId,
+              scenarioType: 'image-generate',
+              status: 'canceled',
+              artifacts: [{ artifactId: 'a1', bytes: new Uint8Array([1, 2, 3]), mimeType: 'image/png' }],
+            },
+          };
+        },
+        get: async () => ({ job: { jobId: 'job-2', status: 'completed', artifacts: [{ artifactId: 'a2' }] } }),
+      },
+      artifacts: {
+        read: async () => ({ bytes: Uint8Array.from([9, 8, 7]), mimeType: 'image/png' }),
+      },
+    },
+  };
+  const stopped = await media.request('media.cancel', { jobId: 'job-1' }, services, () => {});
+  assert.equal(stopped.status, 'canceled');
+  assert.equal('bytes' in stopped.artifacts[0], false);
+  assert.deepEqual(canceled, [{ jobId: 'job-1', reason: 'DeepTutor user stopped the media task' }]);
+
+  // An invalidated guard after artifact read must not retain artifact bytes.
+  let calls = 0;
+  await assert.rejects(
+    media.request('media.artifact', { jobId: 'job-2', artifactId: 'a2', offset: 0 }, services, () => {
+      calls += 1;
+      if (calls === 2) throw new Error('NIMI_SESSION_CHANGED');
+    }),
+    /NIMI_SESSION_CHANGED/,
+  );
+  const { id } = await media.request('media.audio.begin', { sizeBytes: 4 }, services, () => {});
+  media.clear();
+  await assert.rejects(
+    media.request('media.audio.chunk', { id, offset: 0, bytes: Buffer.from([1, 2, 3, 4]).toString('base64') }, services, () => {}),
+    /Invalid audio chunk/,
+  );
 });

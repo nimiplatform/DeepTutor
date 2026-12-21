@@ -2,25 +2,117 @@ import { randomUUID } from 'node:crypto';
 import type { NimiElectronAppBusinessServices } from '@nimiplatform/kit/shell/electron/main';
 import type { NimiLocalAppScenarioJobSpec } from '@nimiplatform/sdk';
 
-import type { NimiAIConfigSnapshot } from '@nimiplatform/sdk/ai';
+import type {
+  NimiAIConfigEffectiveSelection,
+  NimiAIConfigSnapshot,
+  NimiCapabilityProfile,
+} from '@nimiplatform/sdk/ai';
+
+const IMAGE_DIALECTS_WITHOUT_QUALITY = new Set([
+  'sdcpp.diffusion',
+  'flux.async',
+  'gemini.images',
+  'stability.images',
+  'minimax.images',
+  'luma.agents',
+  'kling.async',
+  'kling.omni_image',
+]);
+
+const IMAGE_DIALECTS_WITHOUT_STYLE = new Set([
+  'sdcpp.diffusion',
+  'flux.async',
+  'gemini.images',
+  'openrouter.images',
+  'xai.images',
+  'ideogram.images',
+  'minimax.images',
+  'kling.async',
+  'kling.omni_image',
+]);
+
+function mediaError(
+  message: string,
+  reasonCode: 'AI_INPUT_INVALID' | 'AI_MEDIA_OPTION_UNSUPPORTED',
+): Error & { reasonCode: string } {
+  return Object.assign(new Error(message), { reasonCode });
+}
 
 async function defaultSpeechVoice(snapshot: NimiAIConfigSnapshot) {
   const { extractAudioSynthesizeDefaultVoice } = await import('@nimiplatform/kit/core/openai-compat');
   return extractAudioSynthesizeDefaultVoice(snapshot);
 }
 
-function speechSelection(snapshot: NimiAIConfigSnapshot) {
-  const speech = snapshot.effectiveSelections.find(row => row.capabilityContract === 'audio.synthesize');
-  if (speech?.state !== 'ready' || !snapshot.revision || snapshot.revision === '0') {
-    throw new Error('Choose an available speech model in Nimi Center.');
+function resolveCapabilityProfile(
+  selection: NimiAIConfigEffectiveSelection,
+): NimiCapabilityProfile | undefined {
+  if (selection.capabilityProfile) return selection.capabilityProfile;
+  if (selection.resource?.oneofKind === 'local') return selection.resource.local?.capabilityProfile;
+  if (selection.resource?.oneofKind === 'cloud') return selection.resource.cloud?.target?.capabilityProfile;
+  if (selection.resource?.oneofKind === 'external') return selection.resource.external?.target?.capabilityProfile;
+  return undefined;
+}
+
+function resolveImageWireDialect(
+  selection: NimiAIConfigEffectiveSelection,
+  profile: NimiCapabilityProfile | undefined,
+): string {
+  const raw = profile?.wireDialect
+    || (selection.resource?.oneofKind === 'local'
+      ? selection.resource.local?.implementation?.driverDialect
+      : selection.resource?.oneofKind === 'cloud'
+        ? selection.resource.cloud?.target?.target?.wireDialect
+        : '')
+    || '';
+  return raw.trim().toLowerCase();
+}
+
+function normalizeSpeechFormat(raw: string): string {
+  const lower = raw.trim().toLowerCase();
+  if (lower === 'wave') return 'wav';
+  if (lower === 'mpeg') return 'mp3';
+  return lower;
+}
+
+function isValidStableDiffusionSize(size: string): boolean {
+  const match = /^(\d+)x(\d+)$/i.exec(size);
+  if (!match) return false;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  return Number.isSafeInteger(width)
+    && Number.isSafeInteger(height)
+    && width >= 64 && width <= 4096 && width % 8 === 0
+    && height >= 64 && height <= 4096 && height % 8 === 0;
+}
+
+function requireReadySelection(
+  snapshot: NimiAIConfigSnapshot,
+  capabilityContract: string,
+  missingMessage: string,
+): NimiAIConfigEffectiveSelection {
+  const match = snapshot.effectiveSelections.find((row) => row.capabilityContract === capabilityContract);
+  if (match?.state !== 'ready' || !snapshot.revision || snapshot.revision === '0') {
+    throw mediaError(missingMessage, 'AI_INPUT_INVALID');
   }
+  return match;
+}
+
+function speechSelection(snapshot: NimiAIConfigSnapshot) {
+  const speech = requireReadySelection(
+    snapshot,
+    'audio.synthesize',
+    'Choose an available speech model in Nimi Center.',
+  );
   const loadout = speech.resource?.oneofKind === 'local' ? speech.resource.local : null;
   return {
-    expectedRevision: snapshot.revision,
-    ...(loadout?.loadoutRef && speech.localLoadoutRevision ? {
-      expectedLocalLoadoutRef: loadout.loadoutRef,
-      expectedLocalLoadoutRevision: speech.localLoadoutRevision,
-    } : {}),
+    selection: speech,
+    pinned: {
+      expectedRevision: snapshot.revision,
+      ...(loadout?.loadoutRef && speech.localLoadoutRevision ? {
+        expectedLocalLoadoutRef: loadout.loadoutRef,
+        expectedLocalLoadoutRevision: speech.localLoadoutRevision,
+      } : {}),
+    },
   };
 }
 
@@ -89,13 +181,21 @@ export class DeepTutorBusinessMedia {
       object(raw, []);
       const snapshot = await services.aiConfig.get({ slotId: 'speech' });
       guard();
-      const selection = speechSelection(snapshot);
+      const { selection, pinned } = speechSelection(snapshot);
+      const speechDetail = resolveCapabilityProfile(selection)?.detail;
+      const speechCaps = speechDetail?.oneofKind === 'speech' ? speechDetail.speech : undefined;
+      if (speechCaps?.supportedVoiceRefKinds?.length && !speechCaps.supportedVoiceRefKinds.includes('preset')) {
+        throw mediaError(
+          'The current speech model does not support preset speaker voices. Choose a preset-voice speech model in Nimi Center.',
+          'AI_MEDIA_OPTION_UNSUPPORTED',
+        );
+      }
       const selected = await defaultSpeechVoice(snapshot);
       guard();
       const voices = await services.aiConfig.listOptions({ kind: 'preset-voices', slotId: 'speech' });
       guard();
       if (voices.kind !== 'preset-voices') throw new Error('Nimi returned an unexpected voice list.');
-      return { selected, selection, voices: voices.options.map(voice => voice.voiceId) };
+      return { selected, selection: pinned, voices: voices.options.map(voice => voice.voiceId) };
     }
     if (operation === 'media.audio.begin') {
       const input = object(raw, ['sizeBytes']);
@@ -122,35 +222,89 @@ export class DeepTutorBusinessMedia {
       const id = requestId(input.requestId);
       let spec: NimiLocalAppScenarioJobSpec;
       let slotId: 'speech' | 'transcribe' | 'image' | 'video';
-      let pinnedSpeech: ReturnType<typeof speechSelection> | undefined;
+      let pinnedSpeech: ReturnType<typeof speechSelection>['pinned'] | undefined;
       if (input.type === 'speech-synthesize') {
         slotId = 'speech';
         const p = object(input.parameters, ['text', 'voice', 'format', 'selection']);
-        const voice = text(p.voice, true);
+        const voice = text(p.voice, true).trim();
+        const format = text(p.format, true).trim();
         const snapshot = await services.aiConfig.get({ slotId });
         guard();
+        const currentSpeech = speechSelection(snapshot);
         if (p.selection !== undefined) {
           const expected = object(p.selection, ['expectedRevision', 'expectedLocalLoadoutRef', 'expectedLocalLoadoutRevision']);
-          pinnedSpeech = speechSelection(snapshot);
+          pinnedSpeech = currentSpeech.pinned;
           if (expected.expectedRevision !== pinnedSpeech.expectedRevision
             || expected.expectedLocalLoadoutRef !== pinnedSpeech.expectedLocalLoadoutRef
             || expected.expectedLocalLoadoutRevision !== pinnedSpeech.expectedLocalLoadoutRevision) {
             throw new Error('Speech settings changed. Start a new audio overview to use the new settings.');
           }
         }
-        const voiceRef = voice
-          ? { type: 'preset' as const, id: voice }
-          : await defaultSpeechVoice(snapshot);
-        guard();
+        const speechDetail = resolveCapabilityProfile(currentSpeech.selection)?.detail;
+        const speechCaps = speechDetail?.oneofKind === 'speech' ? speechDetail.speech : undefined;
+        if (format && speechCaps?.supportedAudioFormats?.length) {
+          const normalizedFormat = normalizeSpeechFormat(format);
+          const supportedFormats = speechCaps.supportedAudioFormats.map(normalizeSpeechFormat);
+          if (!supportedFormats.includes(normalizedFormat)) {
+            throw mediaError(
+              `The current speech model does not support audio format "${format}". Supported formats: ${speechCaps.supportedAudioFormats.join(', ')}.`,
+              'AI_MEDIA_OPTION_UNSUPPORTED',
+            );
+          }
+        }
+        const presetSupported = !speechCaps?.supportedVoiceRefKinds?.length
+          || speechCaps.supportedVoiceRefKinds.includes('preset');
+        let voiceRef: { readonly type: 'preset' | 'voice-asset'; readonly id: string } | null;
         if (voice) {
+          if (!presetSupported) {
+            throw mediaError(
+              'Choose a speaker voice supported by the current speech model in Nimi Center. The current speech model does not support preset voices.',
+              'AI_MEDIA_OPTION_UNSUPPORTED',
+            );
+          }
           const voices = await services.aiConfig.listOptions({ kind: 'preset-voices', slotId });
           guard();
           if (voices.kind !== 'preset-voices' || !voices.options.some(option => option.voiceId === voice)) {
-            throw new Error('Choose a speaker voice supported by the current speech model in Nimi Center.');
+            throw mediaError(
+              'Choose a speaker voice supported by the current speech model in Nimi Center.',
+              'AI_MEDIA_OPTION_UNSUPPORTED',
+            );
+          }
+          voiceRef = { type: 'preset', id: voice };
+        } else {
+          if (!presetSupported) {
+            throw mediaError(
+              'The current speech model requires a reference voice and has no default preset voice. Choose a preset-voice speech model in Nimi Center.',
+              'AI_MEDIA_OPTION_UNSUPPORTED',
+            );
+          }
+          const configuredVoice = await defaultSpeechVoice(snapshot);
+          guard();
+          if (configuredVoice) {
+            voiceRef = configuredVoice;
+          } else {
+            const voices = await services.aiConfig.listOptions({ kind: 'preset-voices', slotId });
+            guard();
+            if (voices.kind !== 'preset-voices') throw new Error('Nimi returned an unexpected voice list.');
+            if (voices.options.length > 0 || speechCaps?.supportedVoiceRefKinds?.includes('preset')) {
+              throw mediaError(
+                'Choose a default speaker voice for the speech model in Nimi Center.',
+                'AI_INPUT_INVALID',
+              );
+            }
+            voiceRef = null;
           }
         }
-        spec = { type: 'speech-synthesize', text: text(p.text), language: '', audioFormat: text(p.format, true),
-          emotion: '', voiceRef, timingMode: 'none', voiceRenderHints: null };
+        spec = {
+          type: 'speech-synthesize',
+          text: text(p.text),
+          language: '',
+          audioFormat: format,
+          emotion: '',
+          voiceRef,
+          timingMode: 'none',
+          voiceRenderHints: null,
+        };
       } else if (input.type === 'speech-transcribe') {
         slotId = 'transcribe';
         const p = object(input.parameters, ['mimeType', 'language', 'timestamps']);
@@ -180,16 +334,73 @@ export class DeepTutorBusinessMedia {
       } else if (input.type === 'image-generate') {
         slotId = 'image';
         const p = object(input.parameters, ['prompt', 'size', 'quality', 'style', 'n']);
-        if (!Number.isInteger(p.n) || p.n < 1 || p.n > 4) throw new Error('Invalid image count.');
+        if (!Number.isInteger(p.n) || p.n < 1 || p.n > 4) {
+          throw mediaError('Invalid image count.', 'AI_INPUT_INVALID');
+        }
+        const prompt = text(p.prompt);
+        const size = text(p.size, true).trim();
+        const quality = text(p.quality, true).trim();
+        const style = text(p.style, true).trim();
+        const snapshot = await services.aiConfig.get({ slotId });
+        guard();
+        const imageSelection = requireReadySelection(
+          snapshot,
+          'image.generate',
+          'Choose an available image model in Nimi Center.',
+        );
+        const capabilityProfile = resolveCapabilityProfile(imageSelection);
+        const imageProfile = capabilityProfile?.detail?.oneofKind === 'image'
+          ? capabilityProfile.detail.image
+          : undefined;
+        const wireDialect = resolveImageWireDialect(imageSelection, capabilityProfile);
+        const isLocalRoute = imageSelection.resource?.oneofKind === 'local';
+        if (typeof imageProfile?.maxN === 'number' && imageProfile.maxN > 0 && p.n > imageProfile.maxN) {
+          throw mediaError(
+            `The current image model supports at most ${imageProfile.maxN} image(s) per request.`,
+            'AI_MEDIA_OPTION_UNSUPPORTED',
+          );
+        }
+        if (size) {
+          if (imageProfile?.supportedSizes?.length) {
+            const matched = imageProfile.supportedSizes.some(
+              (allowed) => allowed.trim().toLowerCase() === size.toLowerCase(),
+            );
+            if (!matched) {
+              throw mediaError(
+                `The current image model does not support size "${size}". Supported sizes: ${imageProfile.supportedSizes.join(', ')}.`,
+                'AI_MEDIA_OPTION_UNSUPPORTED',
+              );
+            }
+          } else if (isLocalRoute && (wireDialect === 'sdcpp.diffusion' || !wireDialect)) {
+            if (!isValidStableDiffusionSize(size)) {
+              throw mediaError(
+                `The current local image model requires size WIDTHxHEIGHT in multiples of 8 from 64 through 4096 (got "${size}").`,
+                'AI_MEDIA_OPTION_UNSUPPORTED',
+              );
+            }
+          }
+        }
+        if (quality && (isLocalRoute || IMAGE_DIALECTS_WITHOUT_QUALITY.has(wireDialect))) {
+          throw mediaError(
+            `The current image model does not support the "quality" option ("${quality}"). Omit quality or choose a compatible image model in Nimi Center.`,
+            'AI_MEDIA_OPTION_UNSUPPORTED',
+          );
+        }
+        if (style && (isLocalRoute || IMAGE_DIALECTS_WITHOUT_STYLE.has(wireDialect))) {
+          throw mediaError(
+            `The current image model does not support the "style" option ("${style}"). Omit style or choose a compatible image model in Nimi Center.`,
+            'AI_MEDIA_OPTION_UNSUPPORTED',
+          );
+        }
         spec = {
           type: 'image-generate',
-          prompt: text(p.prompt),
+          prompt,
           negativePrompt: '',
           n: p.n,
-          size: text(p.size, true),
+          size,
           aspectRatio: '',
-          quality: text(p.quality, true),
-          style: text(p.style, true),
+          quality,
+          style,
         };
       } else if (input.type === 'video-generate') {
         slotId = 'video';

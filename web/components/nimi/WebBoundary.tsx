@@ -16,12 +16,14 @@ const labels = () =>
     ? {
         offline: '连接中断。你仍可编辑草稿，恢复连接后即可继续发送。',
         signIn: '请先登录并连接到你的主电脑学习工作区…',
+        connectPc: '已在 Nimi 登录。请先在主电脑上启动 DeepTutor 并连接到你的学习工作区…',
         loading: '正在加载学习工作区…',
         errorPrefix: '无法初始化学习工作区：',
       }
     : {
         offline: 'Connection interrupted. You can keep editing drafts and send once reconnected.',
         signIn: 'Sign in and connect to your primary PC learning workspace…',
+        connectPc: 'Signed in to Nimi. Start DeepTutor on your primary PC and connect to your learning workspace…',
         loading: 'Loading learning workspace…',
         errorPrefix: 'Unable to initialize learning workspace: ',
       };
@@ -54,6 +56,7 @@ async function attachMobileSessionIfNeeded(shell: NimiShellElement): Promise<voi
 export default function WebBoundary({ children }: { children: React.ReactNode }) {
   const [scope, setScope] = useState<NimiAppScope | null>(null);
   const [viewKey, setViewKey] = useState<string | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
   const [shellError, setShellError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -96,10 +99,12 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
           const nextViewKey = webView?.viewKey ?? currentScope?.viewKey;
 
           if (identity.status !== 'signed-in' || pendingRevocation || !nextViewKey) {
+            setSignedIn(identity.status === 'signed-in' && !pendingRevocation);
             setShellError(null);
             resetWorkspace();
             return;
           }
+          setSignedIn(true);
 
           const rawIdentityKey = identity.user?.accountId || identity.viewKey;
           if (!rawIdentityKey) {
@@ -174,7 +179,7 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
         )}
         {!viewKey ? (
           <p role="status" className="dt-web-status">
-            {copy.signIn}
+            {signedIn ? copy.connectPc : copy.signIn}
           </p>
         ) : (
           <Suspense
