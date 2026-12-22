@@ -1,3 +1,8 @@
+# 1.6.25 — Learning workspace access
+
+- Keep editing an unsent question while the browser reconnects to the same workspace.
+- Close the old workspace when access ends or you switch accounts. On Android, open your study session once the connection is ready.
+
 # 1.6.24 — Study sessions across desktop and Web
 
 - Continue a lesson with a different writing model. The new model can use earlier questions and answers in the same conversation.

@@ -1,6 +1,6 @@
 {
   "name": "nimiapp-deeptutor",
-  "version": "1.6.24",
+  "version": "1.6.25",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -34,9 +34,9 @@
     "dev:mobile": "nimi-app dev --platform mobile"
   },
   "dependencies": {
-    "@nimiplatform/app-shell": "^0.27.0",
+    "@nimiplatform/app-shell": "^0.28.0",
     "@nimiplatform/kit": "^0.27.0",
-    "@nimiplatform/sdk": "^0.27.0",
+    "@nimiplatform/sdk": "^0.27.1",
     "ai": "^6.0.85",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
@@ -48,7 +48,7 @@
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
-    "@nimiplatform/app-tools": "^0.18.0",
+    "@nimiplatform/app-tools": "^0.18.1",
     "@nimiplatform/nimi-coding": "^0.7.1",
     "@tailwindcss/cli": "^4.3.3",
     "@types/node": "^24.13.3",

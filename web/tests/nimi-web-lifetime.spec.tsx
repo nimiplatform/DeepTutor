@@ -14,9 +14,10 @@ type FakeShell = {
       | { status: 'signed-out' | 'checking' | 'unavailable' }
       | { status: 'signed-in'; user: { accountId: string; displayName: string } | null; viewKey: string };
     runtime: { status: string };
-    webView: { viewKey: string; scope: FakeShell['scope'] } | null;
+    revoked: boolean;
+    view: { viewKey: string; scope: FakeShell['scope'] } | null;
   };
-  session: Record<string, unknown>;
+  session: Record<string, unknown> | null;
   addEventListener: (name: string, fn: EventListener) => void;
   removeEventListener: (name: string, fn: EventListener) => void;
   emit: (name: string) => void;
@@ -83,6 +84,8 @@ beforeEach(() => {
 afterEach(() => {
   process.env.NEXT_PUBLIC_NIMI_CARRIER = originalCarrier;
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.doUnmock('@nimiplatform/app-shell/mobile');
 });
 
 it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceStorage and handles idempotent rebinds + sign-out reset', async () => {
@@ -91,9 +94,10 @@ it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceS
   const fakeShell = createFakeShell({
     scope: initial,
     snapshot: {
+      revoked: false,
       identity: { status: 'signed-in', user: { accountId: 'acct-1', displayName: 'Learner' }, viewKey: 'v1' },
       runtime: { status: 'connected' },
-      webView: { viewKey: 'view-1', scope: initial },
+      view: { viewKey: 'view-1', scope: initial },
     },
   });
   currentShell = fakeShell;
@@ -138,7 +142,7 @@ it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceS
     fakeShell.snapshot = {
       ...fakeShell.snapshot,
       runtime: { status: 'disconnected' },
-      webView: { viewKey: 'view-1', scope: null },
+      view: { viewKey: 'view-1', scope: null },
     };
     fakeShell.emit('nimi:scope-change');
   });
@@ -151,7 +155,7 @@ it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceS
     fakeShell.snapshot = {
       ...fakeShell.snapshot,
       runtime: { status: 'connected' },
-      webView: { viewKey: 'view-1', scope: fakeShell.scope },
+      view: { viewKey: 'view-1', scope: fakeShell.scope },
     };
     fakeShell.emit('nimi:scope-change');
   });
@@ -163,18 +167,28 @@ it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceS
   // and surfaces distinct PC-not-started / reconnect guidance instead of sign-in copy.
   await act(async () => {
     fakeShell.scope = null;
-    fakeShell.snapshot = { ...fakeShell.snapshot, runtime: { status: 'disconnected' }, webView: null };
+    fakeShell.snapshot = { ...fakeShell.snapshot, runtime: { status: 'disconnected' }, view: null };
     fakeShell.emit('nimi:state-change');
   });
   expect(queryByTestId('business-shell')).toBeNull();
   expect(container.querySelector('.dt-web-status')?.textContent).toMatch(/Start DeepTutor on your primary PC|主电脑上启动 DeepTutor/);
 
+  // A live scope from the old connection must not admit a revoked workspace.
+  await act(async () => {
+    fakeShell.scope = { viewKey: 'stale', signal: new AbortController().signal, client: {} };
+    fakeShell.snapshot = { ...fakeShell.snapshot, revoked: true, view: null };
+    fakeShell.emit('nimi:state-change');
+  });
+  expect(queryByTestId('business-shell')).toBeNull();
+  expect(() => webWorkspace.workspaceStorageKey('drafts')).toThrow('DeepTutor browser workspace is not bound');
+
   // Sign-out must reset viewKey, unmount BusinessShell, unbind storage, and clear retainedDraftOwner.
   await act(async () => {
     fakeShell.scope = null;
     fakeShell.snapshot = {
+      revoked: false,
       identity: { status: 'signed-out' },
-      webView: null,
+      view: null,
       runtime: { status: 'disconnected' },
     };
     fakeShell.emit('nimi:state-change');
@@ -188,14 +202,28 @@ it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceS
     /Reconnect to your DeepTutor workspace/,
   );
 
+  // A retained view from another account must not open a workspace on initial attach.
+  await act(async () => {
+    fakeShell.snapshot = {
+      revoked: false,
+      identity: { status: 'signed-in', user: { accountId: 'acct-2', displayName: 'Second Learner' }, viewKey: 'v2' },
+      runtime: { status: 'recovering' },
+      view: { viewKey: 'view-2', scope: null },
+    };
+    fakeShell.emit('nimi:state-change');
+  });
+  expect(queryByTestId('business-shell')).toBeNull();
+  expect(() => webWorkspace.workspaceStorageKey('drafts')).toThrow('DeepTutor browser workspace is not bound');
+
   // Signing in as a different account derives a distinct 64-hex namespace and mounts a fresh view.
   const mountsBeforeSecondSignIn = businessShellMounts.mock.calls.length;
   await act(async () => {
     fakeShell.scope = { viewKey: 'v2', signal: new AbortController().signal, client: {} };
     fakeShell.snapshot = {
+      revoked: false,
       identity: { status: 'signed-in', user: { accountId: 'acct-2', displayName: 'Second Learner' }, viewKey: 'v2' },
       runtime: { status: 'connected' },
-      webView: { viewKey: 'view-2', scope: fakeShell.scope },
+      view: { viewKey: 'view-2', scope: fakeShell.scope },
     };
     fakeShell.emit('nimi:scope-change');
   });
@@ -204,6 +232,42 @@ it('derives a 64-hex SHA-256 workspace namespace with real bindBrowserWorkspaceS
   const secondKey = webWorkspace.workspaceStorageKey('drafts');
   expect(secondKey).toMatch(/^deeptutor\.web\.[a-f0-9]{64}\.drafts$/);
   expect(secondKey).not.toBe(firstKey);
+});
+
+it('attaches the Android session and closes the workspace when its live view ends', async () => {
+  const { Capacitor } = await import('@capacitor/core');
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+  const config = { appId: 'org.nimiplatform.deeptutor' };
+  vi.stubEnv('NEXT_PUBLIC_NIMI_MOBILE_CONFIG', JSON.stringify(config));
+  const session = {};
+  const createMobileNimiAppSession = vi.fn(() => session);
+  vi.doMock('@nimiplatform/app-shell/mobile', () => ({ createMobileNimiAppSession }));
+  const scope = { viewKey: 'mobile-1', signal: new AbortController().signal, client: {} };
+  const shell = createFakeShell({
+    scope,
+    snapshot: {
+      identity: { status: 'signed-in', user: null, viewKey: 'learner' },
+      runtime: { status: 'connected' },
+      revoked: false,
+      view: { viewKey: scope.viewKey, scope },
+    },
+  });
+  const attachSession = vi.fn();
+  shell.session = null;
+  currentShell = shell;
+  waitForNimiShell.mockResolvedValue(Object.assign(shell, { attachSession }));
+
+  const { default: WebBoundary } = await import('../components/nimi/WebBoundary');
+  const { findByTestId, queryByTestId } = render(<WebBoundary>Mobile lesson</WebBoundary>);
+  expect((await findByTestId('business-shell')).textContent).toBe('Mobile lesson');
+  expect(createMobileNimiAppSession).toHaveBeenCalledWith(config);
+  expect(attachSession).toHaveBeenCalledWith(session, { autoStart: true });
+
+  await act(async () => {
+    shell.snapshot = { ...shell.snapshot, runtime: { status: 'disconnected' }, view: null };
+    shell.emit('nimi:scope-change');
+  });
+  expect(queryByTestId('business-shell')).toBeNull();
 });
 
 it('surfaces shell initialization errors instead of swallowing them', async () => {

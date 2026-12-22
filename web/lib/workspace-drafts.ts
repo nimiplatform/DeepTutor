@@ -37,11 +37,12 @@ export function clearRetainedDraftOwner(): void {
 async function key(workspaceId = activeWorkspaceId(), pathname = window.location.pathname): Promise<string> {
   const location = `${workspaceId}:${pathname}`
   if (process.env.NEXT_PUBLIC_NIMI_CARRIER === 'web') {
-    const identity = getNimiShell()?.snapshot.identity
-    if (identity?.status !== 'signed-in') {
+    const snapshot = getNimiShell()?.snapshot
+    if (!snapshot?.view || snapshot.revoked || snapshot.identity.status !== 'signed-in') {
       retainedDraftOwner = null
       throw new Error('Reconnect to your DeepTutor workspace to save drafts.')
     }
+    const { identity, view } = snapshot
     const accountKey = identity.user?.accountId || identity.viewKey
     if (!accountKey) {
       retainedDraftOwner = null
@@ -49,6 +50,9 @@ async function key(workspaceId = activeWorkspaceId(), pathname = window.location
     }
     if (workspaceConnected()) {
       const status = await fetchAuthStatus().catch(() => null)
+      if (getNimiShell()?.snapshot.view?.viewKey !== view.viewKey) {
+        throw new Error('Reconnect to your DeepTutor workspace to save drafts.')
+      }
       if (status?.enabled) {
         if (!status.authenticated || !status.user_id) {
           retainedDraftOwner = null

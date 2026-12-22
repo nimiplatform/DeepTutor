@@ -93,19 +93,16 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
 
         const sync = async () => {
           const generation = ++syncGeneration;
-          const { identity, webView, pendingRevocation } = shell.snapshot;
-          // A Web view survives connection changes. Android owns only its live scope.
-          const currentScope = webView ? webView.scope : shell.scope;
-          const nextViewKey = webView?.viewKey ?? currentScope?.viewKey;
-
-          if (identity.status !== 'signed-in' || pendingRevocation || !nextViewKey) {
-            setSignedIn(identity.status === 'signed-in' && !pendingRevocation);
+          const { identity, view, revoked } = shell.snapshot;
+          if (identity.status !== 'signed-in' || revoked || !view || view.scope?.signal.aborted) {
+            setSignedIn(identity.status === 'signed-in' && !revoked);
             setShellError(null);
             resetWorkspace();
             return;
           }
           setSignedIn(true);
 
+          const { scope: currentScope, viewKey: nextViewKey } = view;
           const rawIdentityKey = identity.user?.accountId || identity.viewKey;
           if (!rawIdentityKey) {
             resetWorkspace();
@@ -116,7 +113,9 @@ export default function WebBoundary({ children }: { children: React.ReactNode })
             resetWorkspace();
           }
 
-          let ns = activeIdentityKey === rawIdentityKey ? activeNamespace : null;
+          // Only a previously opened Web workspace can survive a temporary disconnect.
+          if (!currentScope && !activeViewKey) return;
+          let ns = activeNamespace;
           if (!ns) {
             ns = await deriveWorkspaceNamespace(rawIdentityKey);
             if (controller.signal.aborted || generation !== syncGeneration) return;
