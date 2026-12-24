@@ -18,4 +18,4 @@
 
 使用本地模型时，问题在设备上处理。选择云端模型时，配置的服务商会收到当前任务所需的问题、文档片段或附件。搜索服务、视频渲染等可选工具可能需要在电脑上另行配置。
 
-模型不可用时，在 Nimi 中心检查连接和所选模型。如果检索不到文档，请在「知识中心」查看索引状态。遇到产品问题可前往 [DeepTutor 帮助与反馈](https://github.com/nimiplatform/DeepTutor/issues)。
+模型不可用时，在 Nimi 中心检查连接和所选模型。如果检索不到文档，请在「知识中心」查看索引状态。遇到产品问题可前往 [DeepTutor 帮助与反馈](https://github.com/nimiplatform/nimi/issues)。

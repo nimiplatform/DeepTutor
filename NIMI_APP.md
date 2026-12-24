@@ -18,4 +18,4 @@ The browser uses the PC workspace for learning tasks. You can edit an unsent que
 
 Local model routes process prompts on your device. With a cloud route, the configured provider receives the question and any excerpts or files needed for that task. Search services and tools such as video rendering may require additional setup on the PC.
 
-Check the connection and the selected models in **Nimi Center**. For questions about a document, check its indexing status in **Knowledge Center**. Product issues can be reported in the [DeepTutor support repository](https://github.com/nimiplatform/DeepTutor/issues).
+Check the connection and the selected models in **Nimi Center**. For questions about a document, check its indexing status in **Knowledge Center**. Product issues can be reported in the [Nimi issue tracker](https://github.com/nimiplatform/nimi/issues).
