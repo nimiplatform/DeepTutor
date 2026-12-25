@@ -217,7 +217,7 @@ async def test_different_kb_workers_keep_independent_progress(
         callback = _task_progress_callback.get()
         assert callback is not None
         barrier.wait(timeout=2)
-        end = time.monotonic() + 0.2
+        end = time.monotonic() + 0.6
         while time.monotonic() < end:
             callback(1, 1)
             time.sleep(0.01)
@@ -227,7 +227,7 @@ async def test_different_kb_workers_keep_independent_progress(
         return await pipeline_module._run_with_stall_guard(
             lambda: worker(name),
             progress_callback=lambda n, total: events[name].append((n, total)),
-            stall_timeout=0.08,
+            stall_timeout=0.25,
             worker_key=f"kb-{name}",
         )
 

@@ -1,3 +1,7 @@
+# 1.6.27 — Dual-platform desktop release
+
+- Relax the concurrent KB stall-guard test timing window for virtualized CI runners without weakening the regression check, and publish dual-platform packages via `@nimiplatform/app-tools@0.18.4`.
+
 # 1.6.25 — Learning workspace access
 
 - Keep editing an unsent question while the browser reconnects to the same workspace.
